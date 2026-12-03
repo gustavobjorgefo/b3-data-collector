@@ -87,6 +87,8 @@ B3 distribution ZIP  ->  download  ->  extract  ->  partition  ->  upload ticks
                                           local only)                  by year)
 ```
 
+**BDI parsers — strict layout.** Parsers built on `bdi/parsers/_common.read_bdi_table` declare each report's schema (B3 header text, canonical name and type of every column) and check the file against it: exact header, mandatory footer, exact field count, `Nenhum resultado` as an empty table, and only `-` or empty as null. Anything else fails the day with `BDIFormatError` instead of shifting columns or nulling values. Contracts: [`docs/bdi/`](docs/bdi/) (instrument registries so far).
+
 **Tick-by-tick — Parquet contract.** The ticks Parquet in S3 follows a versioned contract, shared by both feeds: column order and types, a `timestamp` in `America/Sao_Paulo`, the raw B3 time kept in `time_raw`, rows in TXT order, and provenance in the Parquet footer (ZIP SHA-256, TXT row count, schema version, collector version and commit). A date whose TXT breaks the contract fails instead of being published. See [`docs/tick_by_tick_parquet_contract.md`](docs/tick_by_tick_parquet_contract.md).
 
 **Local retention.** After each daily run, `tick_by_tick/_retention.py` deletes local ZIP and ticks files older than 28 days (`LOCAL_RETENTION_DAYS` in `run_daily.py`), but only once each file is confirmed in S3 — anything that failed to upload stays on disk for a later retry. Files whose names don't match the pipeline's own naming are never touched.
@@ -238,6 +240,7 @@ provenance.row_count, provenance.source_zip_sha256
 - The `fetch_*_file` functions always download and replace the destination atomically (temporary file in the same folder, then `os.replace`); deciding whether to skip an existing file is up to the caller. They return a `FetchedFile`; `version_id` is `None` unless bucket versioning is on.
 - `read_tick_by_tick_metadata` reads only the Parquet footer, through two ranged GETs (the second conditional on the first one's ETag), and returns a `TicksProvenance` (fields in the [Parquet contract](docs/tick_by_tick_parquet_contract.md)). A file without provenance raises `ValueError`; a file overwritten between the two GETs raises `S3ObjectChangedError`, and calling again is enough.
 - Reading needs only `s3:GetObject`: no function asks S3 for a specific object version.
+- `read_bdi_report` raises `BDIFormatError` (with report, date, column, line and value) when a date's file exists but does not match its parser's declared layout; only a missing file is skipped with a warning.
 - These single-date functions raise `FileNotFoundError` only when the object does not exist. Credential, permission and network errors are raised as they are.
 
 ### Running tests
@@ -262,6 +265,7 @@ See [`examples/`](examples/) for two runnable scripts against real (trimmed) B3 
 
 The BDI catalog covers 60+ reports across fixed income, equities, options, and indices.
 
+- [`docs/bdi/instruments_derivatives.md`](docs/bdi/instruments_derivatives.md) / [`docs/bdi/instruments_equities.md`](docs/bdi/instruments_equities.md) — parsed contract of the instrument registries: B3 header, glossary field and type of every column.
 - [`docs/reports_catalog.md`](docs/reports_catalog.md) — simplified reference table (report name in Portuguese/English, section, API identifier).
 - [`docs/report_descriptions_en.md`](docs/report_descriptions_en.md) / [`docs/report_descriptions_pt.md`](docs/report_descriptions_pt.md) — a short description of what each report contains, in English and Portuguese.
 

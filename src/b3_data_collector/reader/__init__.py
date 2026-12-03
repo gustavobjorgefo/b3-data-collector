@@ -26,6 +26,9 @@ TicksProvenance
 S3ObjectChangedError
     Raised when an object is overwritten in the middle of a multi-request
     read; the caller may retry.
+BDIFormatError
+    Raised when a BDI file does not match its report's declared layout;
+    carries the report, date, column, line and value.
 
 See ``api.py`` for full parameter documentation.
 
@@ -41,6 +44,7 @@ Examples
 
 from __future__ import annotations
 
+from ..bdi.parsers import BDIFormatError
 from ..tick_by_tick._contract import TicksProvenance
 from ._errors import S3ObjectChangedError
 from ._models import FetchedFile
@@ -53,6 +57,7 @@ from .api import (
 )
 
 __all__: list[str] = [
+    "BDIFormatError",
     "FetchedFile",
     "S3ObjectChangedError",
     "TicksProvenance",

@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import io
 from datetime import date
+from pathlib import Path
 
 import boto3
 import pandas as pd
@@ -28,7 +29,7 @@ from b3_data_collector import __version__
 from b3_data_collector.bdi._catalog import CATALOG_BY_NAME
 from b3_data_collector.bdi._uploader import _build_s3_key
 from b3_data_collector.config import Settings
-from b3_data_collector.reader import S3ObjectChangedError, _client, api
+from b3_data_collector.reader import BDIFormatError, S3ObjectChangedError, _client, api
 from b3_data_collector.tick_by_tick._contract import TicksProvenance, with_provenance
 from b3_data_collector.tick_by_tick._feed import FeedType
 from b3_data_collector.tick_by_tick._partitioner import _build_s3_key_ticks
@@ -134,6 +135,47 @@ class TestReadBdiReport:
         assert df["report_date"].dtype == "datetime64[ns]"
         assert df["report_date"].iloc[0] == pd.Timestamp(key_date)
         assert df["trade_date"].iloc[0] == pd.Timestamp(content_date)
+
+
+_BDI_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "bdi"
+
+
+class TestReadBdiReportLayoutChecks:
+    @staticmethod
+    def _put(s3_bucket, trade_date: date, content: bytes) -> None:
+        report = CATALOG_BY_NAME["InstrumentsDerivatives"]
+        key = _build_s3_key(report.section, "InstrumentsDerivatives", trade_date)
+        s3_bucket.put_object(Bucket="test-bucket", Key=key, Body=content)
+
+    def test_no_result_day_adds_no_rows(self, s3_bucket):
+        extract = (_BDI_FIXTURES / "InstrumentsDerivatives-2026-11-27-extract.csv").read_bytes()
+        holiday = (_BDI_FIXTURES / "InstrumentsDerivatives-2026-11-20-no-result.csv").read_bytes()
+        self._put(s3_bucket, date(2026, 11, 20), holiday)
+        self._put(s3_bucket, date(2026, 11, 27), extract)
+
+        df = api.read_bdi_report(
+            "InstrumentsDerivatives", dates=[date(2026, 11, 20), date(2026, 11, 27)]
+        )
+
+        assert len(df) == 13
+        assert set(df["report_date"]) == {pd.Timestamp("2026-11-27")}
+        assert "Nenhum resultado" not in set(df["ticker_symbol"])
+
+    def test_day_failing_layout_checks_stops_the_read_with_its_date(self, s3_bucket, caplog):
+        extract = (_BDI_FIXTURES / "InstrumentsDerivatives-2026-11-27-extract.csv").read_bytes()
+        broken = extract.replace("Dias úteis".encode(), b"Dias uteis")
+        self._put(s3_bucket, date(2026, 11, 26), broken)
+        self._put(s3_bucket, date(2026, 11, 27), extract)
+
+        with pytest.raises(BDIFormatError, match="header not found") as raised:
+            api.read_bdi_report(
+                "InstrumentsDerivatives", dates=[date(2026, 11, 25), date(2026, 11, 26)]
+            )
+
+        assert raised.value.trade_date == date(2026, 11, 26)
+        assert raised.value.report == "InstrumentsDerivatives"
+        # The missing 25th is still only a warning.
+        assert "No 'InstrumentsDerivatives' report in S3 for 2026-11-25" in caplog.text
 
 
 class TestReadTickByTick:
@@ -428,6 +470,7 @@ def test_public_names_are_exported():
     assert reader.FetchedFile is api.FetchedFile
     assert reader.TicksProvenance is TicksProvenance
     assert reader.S3ObjectChangedError is S3ObjectChangedError
+    assert reader.BDIFormatError is BDIFormatError
     for name in (
         "fetch_bdi_report_file",
         "fetch_tick_by_tick_file",

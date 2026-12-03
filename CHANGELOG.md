@@ -8,6 +8,39 @@ the public API).
 Releases are git tags (`vX.Y.Z`). A published tag is never moved or recreated: a fix
 after publication gets a new patch version.
 
+## [Unreleased]
+
+### Fixed
+
+- `InstrumentsDerivatives` failed on any real file: the three day-count columns use `.` as a
+  thousands separator (`1.114`) for long-dated contracts, which the parser read as a
+  decimal. They are now a declared "integer with thousands" type.
+- `InstrumentsDerivatives.maturity_date_target` was parsed as a date and always came out
+  null; it is a number of points (`100000`) and is now an integer.
+- Weekend and holiday files (`Nenhum resultado`) no longer produce a bogus row; they parse
+  to an empty DataFrame with the report's columns and dtypes.
+
+### Changed
+
+- `InstrumentsDerivatives` and `InstrumentsEquities` are parsed by a strict, schema-driven
+  reader (`bdi/parsers/_common.read_bdi_table`): the B3 header is compared column by column
+  (names and order), the footer is mandatory, every row must have the exact field count,
+  only `-` and empty become null, and a value that does not convert raises
+  `BDIFormatError` instead of becoming null (`errors="coerce"` is gone).
+- Dates of these reports are `datetime64[us]` (they hold `9999-12-31`, which `[ns]`
+  cannot); `report_date` stays `datetime64[ns]`. Decimal columns stay `float64`.
+- `read_bdi_report` stops with `BDIFormatError` (date filled in) when a date's file fails
+  those checks; only a missing file is still a warning.
+
+### Added
+
+- `BDIFormatError(ValueError)`, exported from `b3_data_collector.reader` and
+  `b3_data_collector.bdi.parsers`, carrying report, date, column, line and value.
+- Contract docs `docs/bdi/instruments_derivatives.md` and
+  `docs/bdi/instruments_equities.md`: B3 header, glossary field and type of every column.
+- Reduced real B3 fixtures under `tests/fixtures/bdi/`, kept byte-exact by
+  `.gitattributes` (`-text`).
+
 ## [0.3.0] - 2026-12-04
 
 First tagged release.
