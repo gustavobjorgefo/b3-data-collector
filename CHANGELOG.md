@@ -1,0 +1,55 @@
+# Changelog
+
+All notable changes to `b3-data-collector` are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/) (while below 1.0, a minor version may change
+the public API).
+
+Releases are git tags (`vX.Y.Z`). A published tag is never moved or recreated: a fix
+after publication gets a new patch version.
+
+## [0.3.0] - 2026-12-04
+
+First tagged release.
+
+> **BDI parsers are not ready for production use in this release.** The instrument
+> registry parsers (`InstrumentsDerivatives`, `InstrumentsEquities`) still skip header
+> lines blindly and turn invalid dates into nulls without warning. Pin `v0.4.0` or later
+> for anything built from parsed BDI reports. Fetching raw BDI files with
+> `fetch_bdi_report_file` is fine.
+
+### Added
+
+- `scripts/s3_inventory.py`: per BDI report and tick feed, the first and last archived
+  date, file count, missing weekdays and size, from S3 listings only (`--csv`,
+  `--list-missing`).
+- Public reader API, exported from `b3_data_collector.reader`:
+  - `fetch_tick_by_tick_file` and `fetch_bdi_report_file` write one date's object to a
+    given path (atomic replace) and return a `FetchedFile` with the S3 key, S3 version
+    id, SHA-256 and size;
+  - `read_tick_by_tick_metadata` reads a ticks Parquet's provenance from its footer
+    only, as a `TicksProvenance`;
+  - `S3ObjectChangedError`, raised when an object is overwritten in the middle of the
+    footer read.
+- `read_bdi_report` adds a leading `report_date` column: the requested date, taken from
+  the S3 key, as time-zone-naive `datetime64[ns]`.
+- `CHANGELOG.md`.
+
+### Changed
+
+- The BDI daily run requests the last 5 business days up to yesterday instead of only
+  yesterday. Dates already in S3 are skipped, so late publications and missed runs are
+  collected by a later run, and weekends are never requested.
+- A BDI response whose data section is the `Nenhum resultado` line is treated as
+  unavailable and no longer archived. Such files archived before this release stay in
+  S3.
+- README: credentials are documented by variable name only, with why the `.env` file is
+  not found when the collector is installed as a dependency, and how to install pinned
+  to a tag.
+
+### Permissions
+
+- Reading needs only `s3:GetObject`. No reader function asks S3 for a specific object
+  version, so `s3:GetObjectVersion` is not required.
+- Only a missing object is reported as `FileNotFoundError`; credential, permission and
+  network errors are raised as they are.

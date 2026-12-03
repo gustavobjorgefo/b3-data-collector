@@ -24,6 +24,7 @@ import pytest
 from botocore.exceptions import ClientError
 from moto import mock_aws
 
+from b3_data_collector import __version__
 from b3_data_collector.bdi._catalog import CATALOG_BY_NAME
 from b3_data_collector.bdi._uploader import _build_s3_key
 from b3_data_collector.config import Settings
@@ -329,7 +330,7 @@ class TestReadTickByTickMetadata:
             row_count            = 50_000,
             timestamp_null_count = 0,
             timezone             = "America/Sao_Paulo",
-            collector_version    = "0.2.0",
+            collector_version    = __version__,
             collector_commit     = "abc1234",
             created_at_utc       = "2026-07-01T03:00:00+00:00",
         )
