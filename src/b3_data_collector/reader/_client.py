@@ -21,6 +21,10 @@ Three ways of getting an object:
 Only a missing object becomes ``FileNotFoundError``. Credential,
 permission and network errors propagate unchanged, so a caller never
 mistakes an access problem for a trading date with no data.
+
+Every request is a plain ``GetObject`` on the current object, so reading
+needs only ``s3:GetObject``; nothing here asks for a specific version
+(which would also require ``s3:GetObjectVersion``).
 """
 
 from __future__ import annotations
@@ -44,9 +48,11 @@ from ..common import build_s3_client, download_bytes_from_s3
 from ..config import settings
 from ..tick_by_tick import FeedType
 from ..tick_by_tick._partitioner import _build_s3_key_ticks
+from ._errors import S3ObjectChangedError
 from ._models import FetchedFile
 
 _MISSING_OBJECT_CODES : Final[frozenset[str]] = frozenset({"404", "NoSuchKey"})
+_PRECONDITION_FAILED  : Final[str] = "PreconditionFailed"
 _DOWNLOAD_CHUNK_BYTES : Final[int] = 1024 * 1024
 
 # A Parquet file ends with a 4-byte little-endian footer length followed by
@@ -231,8 +237,11 @@ def fetch_tick_by_tick_schema(feed: FeedType, trade_date: date) -> pa.Schema:
 
     Uses two ranged GETs instead of downloading the file: the last
     8 bytes give the footer length, then the footer itself. The second
-    GET pins the version returned by the first, so both reads come from
-    the same object even if it is overwritten in between.
+    GET is conditional on the ETag returned by the first (``IfMatch``),
+    so both reads are guaranteed to come from the same object. With
+    multipart uploads the ETag is not the file's MD5, but it still
+    changes whenever the object is overwritten, which is all that
+    matters here.
 
     Parameters
     ----------
@@ -252,6 +261,9 @@ def fetch_tick_by_tick_schema(feed: FeedType, trade_date: date) -> pa.Schema:
         If no object exists in S3 for this feed and date.
     ValueError
         If the object does not end like a Parquet file.
+    S3ObjectChangedError
+        If the object was overwritten between the two GETs. Not retried
+        here; the caller may simply call again.
     botocore.exceptions.ClientError
         For any other S3 error.
     """
@@ -264,12 +276,19 @@ def fetch_tick_by_tick_schema(feed: FeedType, trade_date: date) -> pa.Schema:
         raise ValueError(f"s3://{settings.AWS_S3_BUCKET_B3}/{key} is not a Parquet file.")
 
     footer_length = int.from_bytes(trailer[:4], "little")
-    version_id = trailer_response.get("VersionId")
-    pinned_version = {"VersionId": version_id} if version_id is not None else {}
+    footer_range = f"bytes=-{footer_length + _PARQUET_TRAILER_BYTES}"
 
-    tail = _get_object(
-        client, key, Range=f"bytes=-{footer_length + _PARQUET_TRAILER_BYTES}", **pinned_version
-    )["Body"].read()
+    try:
+        tail = _get_object(
+            client, key, Range=footer_range, IfMatch=trailer_response["ETag"]
+        )["Body"].read()
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != _PRECONDITION_FAILED:
+            raise
+        raise S3ObjectChangedError(
+            f"s3://{settings.AWS_S3_BUCKET_B3}/{key} changed while its footer was "
+            "being read; read it again."
+        ) from exc
 
     # The leading magic turns the tail into a minimal well-formed Parquet
     # buffer; pyarrow reads only the footer and never seeks into the

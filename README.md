@@ -236,7 +236,8 @@ provenance.row_count, provenance.source_zip_sha256
 ```
 
 - The `fetch_*_file` functions always download and replace the destination atomically (temporary file in the same folder, then `os.replace`); deciding whether to skip an existing file is up to the caller. They return a `FetchedFile`; `version_id` is `None` unless bucket versioning is on.
-- `read_tick_by_tick_metadata` reads only the Parquet footer, through two ranged GETs, and returns a `TicksProvenance` (fields in the [Parquet contract](docs/tick_by_tick_parquet_contract.md)). A file without provenance raises `ValueError`.
+- `read_tick_by_tick_metadata` reads only the Parquet footer, through two ranged GETs (the second conditional on the first one's ETag), and returns a `TicksProvenance` (fields in the [Parquet contract](docs/tick_by_tick_parquet_contract.md)). A file without provenance raises `ValueError`; a file overwritten between the two GETs raises `S3ObjectChangedError`, and calling again is enough.
+- Reading needs only `s3:GetObject`: no function asks S3 for a specific object version.
 - These single-date functions raise `FileNotFoundError` only when the object does not exist. Credential, permission and network errors are raised as they are.
 
 ### Running tests

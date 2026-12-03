@@ -27,7 +27,7 @@ from moto import mock_aws
 from b3_data_collector.bdi._catalog import CATALOG_BY_NAME
 from b3_data_collector.bdi._uploader import _build_s3_key
 from b3_data_collector.config import Settings
-from b3_data_collector.reader import _client, api
+from b3_data_collector.reader import S3ObjectChangedError, _client, api
 from b3_data_collector.tick_by_tick._contract import TicksProvenance, with_provenance
 from b3_data_collector.tick_by_tick._feed import FeedType
 from b3_data_collector.tick_by_tick._partitioner import _build_s3_key_ticks
@@ -349,20 +349,24 @@ class TestReadTickByTickMetadata:
 
         assert result == provenance
 
-    def test_reads_only_ranges_pinned_to_one_version(self, s3_bucket, monkeypatch):
+    def _put_ticks_with_provenance(self, s3_bucket) -> None:
+        table = with_provenance(pa.table({"price": list(range(50_000))}), self._provenance())
+        s3_bucket.put_object(Bucket="test-bucket", Key=_ticks_key(), Body=self._parquet(table))
+
+    def test_second_get_carries_first_etag_and_no_version(self, s3_bucket, monkeypatch):
         s3_bucket.put_bucket_versioning(
             Bucket="test-bucket", VersioningConfiguration={"Status": "Enabled"}
         )
-        table = with_provenance(pa.table({"price": list(range(50_000))}), self._provenance())
-        put = s3_bucket.put_object(
-            Bucket="test-bucket", Key=_ticks_key(), Body=self._parquet(table)
-        )
+        self._put_ticks_with_provenance(s3_bucket)
         calls: list[dict] = []
+        responses: list[dict] = []
 
         class _RecordingClient:
             def get_object(self, **options: str) -> dict:
                 calls.append(options)
-                return s3_bucket.get_object(**options)
+                response = s3_bucket.get_object(**options)
+                responses.append(response)
+                return response
 
         monkeypatch.setattr(_client, "build_s3_client", _RecordingClient)
 
@@ -371,7 +375,33 @@ class TestReadTickByTickMetadata:
         assert len(calls) == 2
         assert calls[0]["Range"] == "bytes=-8"
         assert calls[1]["Range"].startswith("bytes=-")
-        assert calls[1]["VersionId"] == put["VersionId"]
+        assert calls[1]["IfMatch"] == responses[0]["ETag"]
+        # Asking for a version would need s3:GetObjectVersion.
+        assert all("VersionId" not in call for call in calls)
+
+    def test_object_overwritten_between_gets_raises_object_changed(
+        self, s3_bucket, monkeypatch
+    ):
+        self._put_ticks_with_provenance(s3_bucket)
+        replacement = self._parquet(pa.table({"price": [1]}))
+        calls: list[dict] = []
+
+        class _OverwritingClient:
+            # Another writer replaces the object right after the first GET.
+            def get_object(self, **options: str) -> dict:
+                response = s3_bucket.get_object(**options)
+                if not calls:
+                    s3_bucket.put_object(Bucket="test-bucket", Key=_ticks_key(), Body=replacement)
+                calls.append(options)
+                return response
+
+        monkeypatch.setattr(_client, "build_s3_client", _OverwritingClient)
+
+        with pytest.raises(S3ObjectChangedError, match="changed while its footer"):
+            api.read_tick_by_tick_metadata(FeedType.DERIV, _TICKS_KEY_DATE)
+
+    def test_object_changed_is_not_file_not_found(self):
+        assert not issubclass(S3ObjectChangedError, FileNotFoundError)
 
     def test_footer_without_provenance_raises_value_error(self, s3_bucket):
         table = pa.table({"price": [1, 2, 3]})
@@ -396,6 +426,7 @@ def test_public_names_are_exported():
 
     assert reader.FetchedFile is api.FetchedFile
     assert reader.TicksProvenance is TicksProvenance
+    assert reader.S3ObjectChangedError is S3ObjectChangedError
     for name in (
         "fetch_bdi_report_file",
         "fetch_tick_by_tick_file",

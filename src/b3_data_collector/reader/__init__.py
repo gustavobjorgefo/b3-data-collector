@@ -23,6 +23,9 @@ FetchedFile
     and size.
 TicksProvenance
     Provenance fields stored in every ticks Parquet footer.
+S3ObjectChangedError
+    Raised when an object is overwritten in the middle of a multi-request
+    read; the caller may retry.
 
 See ``api.py`` for full parameter documentation.
 
@@ -39,6 +42,7 @@ Examples
 from __future__ import annotations
 
 from ..tick_by_tick._contract import TicksProvenance
+from ._errors import S3ObjectChangedError
 from ._models import FetchedFile
 from .api import (
     fetch_bdi_report_file,
@@ -50,6 +54,7 @@ from .api import (
 
 __all__: list[str] = [
     "FetchedFile",
+    "S3ObjectChangedError",
     "TicksProvenance",
     "fetch_bdi_report_file",
     "fetch_tick_by_tick_file",

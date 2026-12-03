@@ -259,6 +259,9 @@ def read_tick_by_tick_metadata(feed: FeedType, trade_date: str | date) -> TicksP
     ValueError
         If the object is not a Parquet file, or its footer has no (or
         malformed) provenance, i.e. it predates the tick contract.
+    S3ObjectChangedError
+        If the file was overwritten while its footer was being read. Not
+        retried here; calling again reads the new file.
     botocore.exceptions.ClientError
         For any other S3 error (credentials, permissions, ...).
     """
