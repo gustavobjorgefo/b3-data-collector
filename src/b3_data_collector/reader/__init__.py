@@ -8,23 +8,52 @@ Public API
 ----------
 read_bdi_report
     Read one or more trading dates of a BDI report CSV from S3 into a
-    single DataFrame. See ``api.py`` for full parameter documentation.
+    single DataFrame, with a leading ``report_date`` column.
 read_tick_by_tick
     Read one or more trading dates of processed tick-by-tick Parquet
     data from S3 into a single DataFrame.
+fetch_bdi_report_file
+    Write one date's BDI report CSV, unparsed, to a local path.
+fetch_tick_by_tick_file
+    Write one date's ticks Parquet to a local path.
+read_tick_by_tick_metadata
+    Read a ticks Parquet's footer provenance without downloading it.
+FetchedFile
+    What a ``fetch_*_file`` call wrote: path, S3 key and version, SHA-256
+    and size.
+TicksProvenance
+    Provenance fields stored in every ticks Parquet footer.
+
+See ``api.py`` for full parameter documentation.
 
 Examples
 --------
 >>> from b3_data_collector.reader import read_bdi_report
 >>> df = read_bdi_report("BTBLoanBalance", dates=("2026-06-01", "2026-06-30"))
 
->>> from b3_data_collector.reader import read_tick_by_tick
+>>> from b3_data_collector.reader import fetch_tick_by_tick_file
 >>> from b3_data_collector.tick_by_tick import FeedType
->>> df = read_tick_by_tick(FeedType.RV, dates="2026-06-30")
+>>> fetched = fetch_tick_by_tick_file(FeedType.DERIV, "2026-06-30", "cache/2026-06-30.parquet")
 """
 
 from __future__ import annotations
 
-from .api import read_bdi_report, read_tick_by_tick
+from ..tick_by_tick._contract import TicksProvenance
+from ._models import FetchedFile
+from .api import (
+    fetch_bdi_report_file,
+    fetch_tick_by_tick_file,
+    read_bdi_report,
+    read_tick_by_tick,
+    read_tick_by_tick_metadata,
+)
 
-__all__: list[str] = ["read_bdi_report", "read_tick_by_tick"]
+__all__: list[str] = [
+    "FetchedFile",
+    "TicksProvenance",
+    "fetch_bdi_report_file",
+    "fetch_tick_by_tick_file",
+    "read_bdi_report",
+    "read_tick_by_tick",
+    "read_tick_by_tick_metadata",
+]
