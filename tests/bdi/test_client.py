@@ -36,6 +36,39 @@ class TestFetchReportCsv:
 
         assert result is None
 
+    def test_no_result_file_returns_none(self, requests_mock, sample_trade_date):
+        # Real shape of a weekend DIover export: description, header, marker.
+        content = (
+            "\ufeffO DI Over representa o custo do financiamento.\n"
+            "Glossário;https://www.b3.com.br/glossario.pdf\n"
+            "\n"
+            "Número de operações;Volume financeiro;Média;Fator diário;Taxa selic\n"
+            "Nenhum resultado"
+        ).encode("utf-8")
+        requests_mock.post(_BDI_EXPORT_URL, content=content)
+
+        result = fetch_report_csv(api_name="DIover", trade_date=sample_trade_date)
+
+        assert result is None
+
+    def test_no_result_marker_with_crlf_and_footer_returns_none(
+        self, requests_mock, sample_trade_date
+    ):
+        content = b"Header;Col\r\nNenhum resultado\r\nFooter disclaimer\r\n"
+        requests_mock.post(_BDI_EXPORT_URL, content=content)
+
+        result = fetch_report_csv(api_name="DIover", trade_date=sample_trade_date)
+
+        assert result is None
+
+    def test_marker_text_inside_a_data_row_is_kept(self, requests_mock, sample_trade_date):
+        content = b"Header;Col\nABC;Nenhum resultado\n"
+        requests_mock.post(_BDI_EXPORT_URL, content=content)
+
+        result = fetch_report_csv(api_name="DIover", trade_date=sample_trade_date)
+
+        assert result == content
+
     def test_server_error_raises_http_error(self, requests_mock, sample_trade_date):
         requests_mock.post(_BDI_EXPORT_URL, status_code=500)
 
