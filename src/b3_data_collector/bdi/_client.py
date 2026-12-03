@@ -22,6 +22,7 @@ Body : {"Name": "<api_name>", "Date": "YYYY-MM-DD",
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date
 from typing import Final
 
@@ -37,6 +38,12 @@ _BDI_EXPORT_URL: Final[str] = (
 
 _REQUEST_TIMEOUT   : Final[int] = 60   # seconds; some large reports are slow
 _MIN_CONTENT_BYTES : Final[int] = 10   # below this the response is empty/error
+
+# Line B3 writes in place of the data rows when a report has nothing for the
+# requested date (weekend, holiday, or not published yet). The rest of the
+# file (description, glossary link, header) is still sent, so the size check
+# above does not catch it.
+_NO_RESULT_LINE : Final[re.Pattern[bytes]] = re.compile(rb"^Nenhum resultado\r?$", re.MULTILINE)
 
 
 # --- Public API ---
@@ -62,7 +69,8 @@ def fetch_report_csv(
     -------
     bytes | None
         Raw CSV content as bytes, or ``None`` if the report is unavailable
-        for the requested date (B3 returned 404 or empty body).
+        for the requested date: B3 returned 404, an empty body, or a file
+        whose data section is the "Nenhum resultado" line.
 
     Raises
     ------
@@ -99,6 +107,14 @@ def fetch_report_csv(
     if len(content) < _MIN_CONTENT_BYTES:
         logger.warning(
             "Report '%s' returned empty content for %s.", api_name, trade_date
+        )
+        return None
+
+    # Not archived: an archived placeholder would make the pipeline skip this
+    # date for good, even after B3 publishes the real report.
+    if _NO_RESULT_LINE.search(content):
+        logger.warning(
+            "Report '%s' has no result for %s.", api_name, trade_date
         )
         return None
 
