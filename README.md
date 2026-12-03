@@ -35,7 +35,7 @@ Rather than duplicate ingestion logic in both, it was extracted into this standa
 |---|---|---|
 | BDI reports — collection | Implemented | Download and archive to S3 for all enabled reports in the catalog (fixed income, securities lending, indices, and more). |
 | Tick-by-tick — collection (RV / DERIV) | Implemented | Download → extract → partition → upload pipeline; both the raw ZIP archive *and* the final tick-level Parquet are archived to S3. |
-| Read-access layer (`reader`) | Implemented | `read_bdi_report()` and `read_tick_by_tick()` pull already-collected data back from S3 into a single DataFrame, across one date or a range. |
+| Read-access layer (`reader`) | Implemented | `read_bdi_report()` and `read_tick_by_tick()` pull already-collected data back from S3 into a single DataFrame, across one date or a range; `fetch_*_file()` and `read_tick_by_tick_metadata()` give the raw files and the ticks provenance, one date at a time. |
 | BDI report parsers | In progress | One parser implemented (`BTBLoanBalance`, see Examples below) out of 60+ reports in the catalog. Adding a parser for a new report is a small, self-contained, well-documented task — see Roadmap. |
 | Scheduling | Implemented | Daily entrypoint scripts (`run_daily.py`), designed for cron / Task Scheduler. |
 | Notifications | Not included | Removed from this public version to avoid exposing email/SMTP configuration surface — see Roadmap. |
@@ -139,11 +139,38 @@ AWS_S3_REGION=us-east-1
 AWS_S3_BUCKET_B3=
 ```
 
-To use this library from another project (e.g. `ibexQuant`, `DerivsLab`), install it as a dependency and copy the same four environment variables into that project's own `.env` — the library reads credentials from whichever process imports it, with no awareness of which project that is:
+### Credentials
+
+The library reads four variables: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_REGION` (default `us-east-1`) and `AWS_S3_BUCKET_B3`. Variables already set in the process environment take precedence over the `.env` file.
+
+The `.env` is looked up only at the root of this repository's checkout. When the collector is installed as a dependency of another project, that file does not exist, so the variables must come from the environment, either:
+
+- set once for your Windows user (open a new terminal afterwards):
+
+  ```powershell
+  [Environment]::SetEnvironmentVariable("AWS_ACCESS_KEY_ID", "<value>", "User")
+  ```
+
+  and the same for the other three names; or
+- loaded by the consuming project into `os.environ` (e.g. its own `load_dotenv()`) **before** the first `import b3_data_collector`, since settings are read once, at import.
+
+### Using it from another project
+
+Install it pinned to a release tag, so the consuming project (e.g. `ibexQuant`, `DerivsLab`) always gets the same code:
 
 ```bash
-pip install git+https://github.com/gustavobjorgefo/b3-data-collector.git
+pip install "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.3.0"
 ```
+
+or, in that project's `pyproject.toml`:
+
+```toml
+dependencies = [
+    "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.3.0",
+]
+```
+
+Only names exported by `b3_data_collector.reader` (and the pipelines' entry points) are public; modules starting with `_` may change without notice.
 
 ### Running the collection pipelines
 
@@ -178,7 +205,7 @@ It processes one date at a time, deletes the local files as it goes, writes a CS
 
 ```python
 from b3_data_collector.reader import read_bdi_report, read_tick_by_tick
-from b3_data_collector.tick_by_tick._feed import FeedType
+from b3_data_collector.tick_by_tick import FeedType
 
 # A BDI report, over a date range — requires a registered parser (see below)
 df = read_bdi_report("BTBLoanBalance", dates=("2026-06-01", "2026-06-30"))
@@ -187,7 +214,31 @@ df = read_bdi_report("BTBLoanBalance", dates=("2026-06-01", "2026-06-30"))
 df = read_tick_by_tick(FeedType.RV, dates="2026-06-30")
 ```
 
-Dates with nothing archived in S3 yet (not collected, or a holiday/weekend) are logged as a warning and skipped, rather than raising — you get back whatever exists for the range requested.
+Dates with nothing archived in S3 yet (not collected, or a holiday/weekend) are logged as a warning and skipped, rather than raising — you get back whatever exists for the range requested. `read_bdi_report` adds a leading `report_date` column: the date requested (the one in the S3 key), as a time-zone-naive `datetime64[ns]`.
+
+To keep the raw files, for example in a local cache with a manifest, fetch one date at a time:
+
+```python
+from b3_data_collector.reader import (
+    fetch_bdi_report_file,
+    fetch_tick_by_tick_file,
+    read_tick_by_tick_metadata,
+)
+from b3_data_collector.tick_by_tick import FeedType
+
+fetched = fetch_tick_by_tick_file(FeedType.DERIV, "2026-06-30", "cache/deriv/2026-06-30.parquet")
+fetched.path, fetched.s3_key, fetched.version_id, fetched.sha256, fetched.size_bytes
+
+fetch_bdi_report_file("InstrumentsDerivatives", "2026-06-30", "cache/bdi/2026-06-30.csv")
+
+provenance = read_tick_by_tick_metadata(FeedType.DERIV, "2026-06-30")  # footer only
+provenance.row_count, provenance.source_zip_sha256
+```
+
+- The `fetch_*_file` functions always download and replace the destination atomically (temporary file in the same folder, then `os.replace`); deciding whether to skip an existing file is up to the caller. They return a `FetchedFile`; `version_id` is `None` unless bucket versioning is on.
+- `read_tick_by_tick_metadata` reads only the Parquet footer, through two ranged GETs (the second conditional on the first one's ETag), and returns a `TicksProvenance` (fields in the [Parquet contract](docs/tick_by_tick_parquet_contract.md)). A file without provenance raises `ValueError`; a file overwritten between the two GETs raises `S3ObjectChangedError`, and calling again is enough.
+- Reading needs only `s3:GetObject`: no function asks S3 for a specific object version.
+- These single-date functions raise `FileNotFoundError` only when the object does not exist. Credential, permission and network errors are raised as they are.
 
 ### Running tests
 
