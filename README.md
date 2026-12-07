@@ -161,14 +161,14 @@ The `.env` is looked up only at the root of this repository's checkout. When the
 Install it pinned to a release tag, so the consuming project (e.g. `ibexQuant`, `DerivsLab`) always gets the same code:
 
 ```bash
-pip install "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.3.0"
+pip install "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.4.0"
 ```
 
 or, in that project's `pyproject.toml`:
 
 ```toml
 dependencies = [
-    "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.3.0",
+    "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.4.0",
 ]
 ```
 
