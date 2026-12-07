@@ -28,18 +28,33 @@ after publication gets a new patch version.
   only `-` and empty become null, and a value that does not convert raises
   `BDIFormatError` instead of becoming null (`errors="coerce"` is gone).
 - Dates of these reports are `datetime64[us]` (they hold `9999-12-31`, which `[ns]`
-  cannot); `report_date` stays `datetime64[ns]`. Decimal columns stay `float64`.
+  cannot); `report_date` stays `datetime64[ns]`. Decimal columns are nullable `Float64`
+  (`float64` before).
 - `read_bdi_report` stops with `BDIFormatError` (date filled in) when a date's file fails
   those checks; only a missing file is still a warning.
 
 ### Added
 
+- Parser for `ConsolidatedTradesDerivatives` (negócios consolidados do pregão): open, min,
+  max, average and close, settlement and previous settlement, last bid and ask, trade and
+  contract counts, financial volume, per instrument. Contract and units per contract type
+  in `docs/bdi/consolidated_trades_derivatives.md`.
+- `ReportSchema.footer` may be `None` (reports that end at the last row, with or without a
+  final newline) and `ReportSchema.no_result_line` declares the empty-day marker per
+  report. A header with no rows after it now fails.
 - `BDIFormatError(ValueError)`, exported from `b3_data_collector.reader` and
   `b3_data_collector.bdi.parsers`, carrying report, date, column, line and value.
 - Contract docs `docs/bdi/instruments_derivatives.md` and
   `docs/bdi/instruments_equities.md`: B3 header, glossary field and type of every column.
 - Reduced real B3 fixtures under `tests/fixtures/bdi/`, kept byte-exact by
   `.gitattributes` (`-text`).
+
+### Not added
+
+- No parser for `DerivativesMtM`. The settlement price comes in
+  `ConsolidatedTradesDerivatives`; `DerivativesMtM` only carries the mark-to-market of a
+  handful of SCS series (4 rows on 2026-11-27: maturity, days, market rate, discount
+  factor, market value) and no futures settlement.
 
 ## [0.3.0] - 2026-12-04
 

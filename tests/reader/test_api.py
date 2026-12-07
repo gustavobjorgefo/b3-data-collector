@@ -161,6 +161,25 @@ class TestReadBdiReportLayoutChecks:
         assert set(df["report_date"]) == {pd.Timestamp("2026-11-27")}
         assert "Nenhum resultado" not in set(df["ticker_symbol"])
 
+    def test_consolidated_trades_without_footer_and_holiday(self, s3_bucket):
+        report = CATALOG_BY_NAME["ConsolidatedTradesDerivatives"]
+        for trade_date, name in (
+            (date(2026, 11, 20), "ConsolidatedTradesDerivatives-2026-11-20-no-result.csv"),
+            (date(2026, 11, 27), "ConsolidatedTradesDerivatives-2026-11-27-extract.csv"),
+        ):
+            key = _build_s3_key(report.section, "ConsolidatedTradesDerivatives", trade_date)
+            s3_bucket.put_object(
+                Bucket="test-bucket", Key=key, Body=(_BDI_FIXTURES / name).read_bytes()
+            )
+
+        df = api.read_bdi_report(
+            "ConsolidatedTradesDerivatives", dates=[date(2026, 11, 20), date(2026, 11, 27)]
+        )
+
+        assert len(df) == 13
+        assert df.columns[0] == "report_date"
+        assert set(df["report_date"]) == {pd.Timestamp("2026-11-27")}
+
     def test_day_failing_layout_checks_stops_the_read_with_its_date(self, s3_bucket, caplog):
         extract = (_BDI_FIXTURES / "InstrumentsDerivatives-2026-11-27-extract.csv").read_bytes()
         broken = extract.replace("Dias úteis".encode(), b"Dias uteis")

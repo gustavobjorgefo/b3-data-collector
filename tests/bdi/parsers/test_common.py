@@ -65,7 +65,7 @@ class TestLayout:
 
         assert list(df.columns) == ["symbol", "day", "quantity", "days", "price", "is_active"]
         assert df.dtypes.astype(str).tolist() == [
-            "string", "datetime64[us]", "Int64", "Int64", "float64", "boolean",
+            "string", "datetime64[us]", "Int64", "Int64", "Float64", "boolean",
         ]
         row = df.iloc[0]
         assert row["symbol"] == "ABC"
@@ -143,7 +143,7 @@ class TestNoResult:
         assert df.empty
         assert list(df.columns) == ["symbol", "day", "quantity", "days", "price", "is_active"]
         assert df.dtypes.astype(str).tolist() == [
-            "string", "datetime64[us]", "Int64", "Int64", "float64", "boolean",
+            "string", "datetime64[us]", "Int64", "Int64", "Float64", "boolean",
         ]
 
     def test_no_result_mixed_with_rows_fails(self):
@@ -152,11 +152,47 @@ class TestNoResult:
         with pytest.raises(BDIFormatError, match="1 fields, expected 6"):
             read_bdi_table(content, SCHEMA)
 
-    def test_no_data_rows_at_all_is_an_empty_frame(self):
-        df = read_bdi_table(_file(), SCHEMA)
+    def test_header_with_no_data_rows_fails(self):
+        with pytest.raises(BDIFormatError, match="no data rows"):
+            read_bdi_table(_file(), SCHEMA)
+
+    def test_schema_without_no_result_line_treats_it_as_a_row(self):
+        schema = ReportSchema(SCHEMA.report, SCHEMA.columns, TABLE_FOOTER, no_result_line=None)
+
+        with pytest.raises(BDIFormatError, match="1 fields, expected 6"):
+            read_bdi_table(_file("Nenhum resultado"), schema)
+
+
+class TestWithoutFooter:
+    SCHEMA_NO_FOOTER = ReportSchema(SCHEMA.report, SCHEMA.columns, footer=None)
+
+    @staticmethod
+    def _file(*data_lines: str) -> bytes:
+        return (PREAMBLE + "\n".join([HEADER, *data_lines])).encode("utf-8-sig")
+
+    def test_last_line_is_data(self):
+        df = read_bdi_table(self._file("A;-;-;-;-;-", "B;-;-;-;-;-"), self.SCHEMA_NO_FOOTER)
+
+        assert df["symbol"].tolist() == ["A", "B"]
+
+    def test_final_newline_is_optional(self):
+        content = self._file("A;-;-;-;-;-", "B;-;-;-;-;-")
+
+        assert len(read_bdi_table(content + b"\n", self.SCHEMA_NO_FOOTER)) == 2
+
+    def test_row_cut_in_the_middle_fails(self):
+        with pytest.raises(BDIFormatError, match="3 fields, expected 6"):
+            read_bdi_table(self._file("A;-;-;-;-;-", "B;-;-"), self.SCHEMA_NO_FOOTER)
+
+    def test_no_result_day(self):
+        df = read_bdi_table(self._file("Nenhum resultado"), self.SCHEMA_NO_FOOTER)
 
         assert df.empty
         assert len(df.columns) == 6
+
+    def test_header_only_fails(self):
+        with pytest.raises(BDIFormatError, match="no data rows"):
+            read_bdi_table(self._file(), self.SCHEMA_NO_FOOTER)
 
 
 class TestValues:
@@ -185,6 +221,17 @@ class TestValues:
 
         assert df["is_active"].tolist() == [True, False, True]
 
+    def test_dash_alone_is_null_but_negative_decimal_is_a_number(self):
+        df = read_bdi_table(_file("A;-;-;-;-;-", "B;-;-;-;-0,015;-"), SCHEMA)
+
+        assert pd.isna(df["price"].iloc[0])
+        assert df["price"].iloc[1] == pytest.approx(-0.015)
+
+    def test_thousands_with_several_groups(self):
+        df = read_bdi_table(_file("ABC;-;-;22.652.961;-;-"), SCHEMA)
+
+        assert df["days"].iloc[0] == 22652961
+
     def test_plain_digits_are_accepted_in_thousands_column(self):
         df = read_bdi_table(_file("ABC;-;-;999;-;-"), SCHEMA)
 
@@ -199,6 +246,7 @@ class TestValues:
             ("ABC;-;1,5;-;-;-", "quantity", "1,5"),
             ("ABC;-;-;1,5;-;-", "days", "1,5"),
             ("ABC;-;-;11.14;-;-", "days", "11.14"),
+            ("ABC;-;-;-1.000;-;-", "days", "-1.000"),
             ("ABC;-;-;-;1.5;-", "price", "1.5"),
             ("ABC;-;-;-;1.000,5;-", "price", "1.000,5"),
             ("ABC;-;-;-;-;yes", "is_active", "yes"),
