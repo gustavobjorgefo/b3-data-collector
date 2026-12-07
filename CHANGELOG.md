@@ -8,7 +8,73 @@ the public API).
 Releases are git tags (`vX.Y.Z`). A published tag is never moved or recreated: a fix
 after publication gets a new patch version.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-07
+
+The instrument registry parsers are strict and the derivatives consolidated trades have a
+parser. The 0.3.0 warning about the BDI parsers no longer applies: parsed
+`InstrumentsDerivatives`, `InstrumentsEquities` and `ConsolidatedTradesDerivatives` are
+ready for use.
+
+### Upgrading from 0.3.0
+
+Compared on the same files (2026-11-27 trading day and 2026-11-20 holiday), with the
+same pandas (3.1.2), through `read_bdi_report_file`:
+
+- **`InstrumentsDerivatives`**: 0.3.0 could not read a real trading day (`TypeError:
+  cannot safely cast non-equivalent float64 to int64`, on the day counts written with a
+  thousands separator), so there is no 0.3.0 baseline. In 0.4.0: text columns `string`;
+  dates `datetime64[us]`; `base_code`, `maturity_date_target` (now a number of points,
+  not a date), `asset_quotation_quantity`, `allocation_lot_size`,
+  `opening_future_position_day` and the three day counts `Int64`; `contract_multiplier`
+  and `exercise_price` `Float64`; the two indicators `boolean`. See
+  `docs/bdi/instruments_derivatives.md`.
+- **`InstrumentsEquities`** (70,836 rows in both versions):
+  - the 17 text columns: `str` → `string` (missing values are `pd.NA`, not `NaN`);
+  - `exercise_price`: `float64` → `Float64`;
+  - dates: already `datetime64[us]` in 0.3.0, but only because pandas inferred it; now
+    declared, with `9999-12-31` kept as a real date;
+  - `Int64` and `boolean` columns: unchanged.
+- **Dates**: registry dates are `datetime64[us]` because `datetime64[ns]` cannot hold
+  `9999-12-31`; converting them to `[ns]` overflows. `report_date` stays
+  `datetime64[ns]`.
+- **Days without trading** (weekends, holidays): 0.3.0 returned one bogus row whose
+  `ticker_symbol` was `Nenhum resultado`; 0.4.0 returns an empty DataFrame with the
+  report's columns and dtypes.
+- **Invalid days stop the read**: `read_bdi_report` raises `BDIFormatError` (report, date,
+  column, line, value) when a date's file does not match the declared layout, including
+  a header that changed or a value that does not convert. In 0.3.0 such values became
+  null or shifted columns silently. A date with no file is still only a warning.
+- **`BTBLoanBalance`**: parser unchanged.
+
+### Added
+
+- Parser for `ConsolidatedTradesDerivatives` (negócios consolidados do pregão): open, min,
+  max, average and close, settlement and previous settlement, settlement rate, reference
+  price, last bid and ask, trade and contract counts, financial volume, per instrument.
+  Contract and units per contract type (rate contracts: prices in rate, settlement in PU)
+  in `docs/bdi/consolidated_trades_derivatives.md`.
+- `BDIFormatError(ValueError)`, exported from `b3_data_collector.reader` and
+  `b3_data_collector.bdi.parsers`, carrying report, date, column, line and value.
+- Strict, schema-driven BDI reader `bdi/parsers/_common.read_bdi_table` with
+  `ReportSchema` / `ColumnSpec` / `ColumnKind`. `ReportSchema.footer` may be `None`
+  (reports that end at the last row, with or without a final newline) and
+  `ReportSchema.no_result_line` declares the empty-day marker per report.
+- Contract docs in `docs/bdi/` for the three parsed reports: B3 header, glossary field
+  and type of every column.
+- Reduced real B3 fixtures under `tests/fixtures/bdi/`, kept byte-exact by
+  `.gitattributes` (`-text`).
+
+### Changed
+
+- `InstrumentsDerivatives` and `InstrumentsEquities` are parsed by `read_bdi_table`: the
+  B3 header is compared column by column (names and order), the footer is mandatory,
+  every row must have the exact field count, only `-` and empty become null (`-0,015` is
+  a negative number), and a value that does not convert raises `BDIFormatError` instead
+  of becoming null (`errors="coerce"` is gone).
+- Decimal columns are nullable `Float64` in every parsed report.
+- `read_bdi_report` stops with `BDIFormatError` (date filled in) when a date's file fails
+  the checks; only a missing file is still a warning.
+- A header with no rows after it fails; B3 marks empty days with `Nenhum resultado`.
 
 ### Fixed
 
@@ -17,37 +83,7 @@ after publication gets a new patch version.
   decimal. They are now a declared "integer with thousands" type.
 - `InstrumentsDerivatives.maturity_date_target` was parsed as a date and always came out
   null; it is a number of points (`100000`) and is now an integer.
-- Weekend and holiday files (`Nenhum resultado`) no longer produce a bogus row; they parse
-  to an empty DataFrame with the report's columns and dtypes.
-
-### Changed
-
-- `InstrumentsDerivatives` and `InstrumentsEquities` are parsed by a strict, schema-driven
-  reader (`bdi/parsers/_common.read_bdi_table`): the B3 header is compared column by column
-  (names and order), the footer is mandatory, every row must have the exact field count,
-  only `-` and empty become null, and a value that does not convert raises
-  `BDIFormatError` instead of becoming null (`errors="coerce"` is gone).
-- Dates of these reports are `datetime64[us]` (they hold `9999-12-31`, which `[ns]`
-  cannot); `report_date` stays `datetime64[ns]`. Decimal columns are nullable `Float64`
-  (`float64` before).
-- `read_bdi_report` stops with `BDIFormatError` (date filled in) when a date's file fails
-  those checks; only a missing file is still a warning.
-
-### Added
-
-- Parser for `ConsolidatedTradesDerivatives` (negócios consolidados do pregão): open, min,
-  max, average and close, settlement and previous settlement, last bid and ask, trade and
-  contract counts, financial volume, per instrument. Contract and units per contract type
-  in `docs/bdi/consolidated_trades_derivatives.md`.
-- `ReportSchema.footer` may be `None` (reports that end at the last row, with or without a
-  final newline) and `ReportSchema.no_result_line` declares the empty-day marker per
-  report. A header with no rows after it now fails.
-- `BDIFormatError(ValueError)`, exported from `b3_data_collector.reader` and
-  `b3_data_collector.bdi.parsers`, carrying report, date, column, line and value.
-- Contract docs `docs/bdi/instruments_derivatives.md` and
-  `docs/bdi/instruments_equities.md`: B3 header, glossary field and type of every column.
-- Reduced real B3 fixtures under `tests/fixtures/bdi/`, kept byte-exact by
-  `.gitattributes` (`-text`).
+- Weekend and holiday files (`Nenhum resultado`) no longer produce a bogus row.
 
 ### Not added
 
