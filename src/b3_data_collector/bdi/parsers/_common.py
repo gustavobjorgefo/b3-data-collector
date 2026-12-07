@@ -1,21 +1,426 @@
 # src/b3_data_collector/bdi/parsers/_common.py
 
-"""Shared parsing helpers reused across individual report parsers."""
+"""
+Shared parsing helpers reused across individual report parsers.
+
+The main piece is ``read_bdi_table``: a strict reader for the BDI CSV
+export, driven by a ``ReportSchema`` declared in each report module. It
+knows the layout every BDI table export shares — a free-text preamble,
+the column header, the data rows and a fixed footer line — and checks
+all of it instead of skipping lines by position:
+
+- the header must match the schema exactly (names and order), so a
+  layout change makes the day fail instead of shifting columns;
+- the footer is mandatory, so a truncated file fails too;
+- every data row must have exactly one field per column;
+- a data section made only of the line ``Nenhum resultado`` (weekends,
+  holidays) is a valid, empty table;
+- values are read as text and converted by the kind declared for their
+  column. Only ``"-"`` and the empty string become null; any other value
+  that does not convert raises ``BDIFormatError`` naming the column, the
+  file line and the value. Nothing is coerced silently.
+
+What does not belong here: which columns a report has and their types
+(each report module declares its schema), and any filtering of rows or
+columns (that is the consumer's job; parsers return everything).
+"""
 
 from __future__ import annotations
 
-from datetime import date
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+from enum import Enum
+from pathlib import Path
 from typing import Final
 
+import numpy as np
 import pandas as pd
 
 # Sentinel expiry/end date BDI uses for instruments with no fixed maturity
-# or closing date (e.g. common equities, ETFs still trading). Not applied
-# automatically by any parser here — exposed as one canonical constant so
-# downstream code can compare against it (e.g. to flag "still open"
-# instruments) instead of hardcoding "9999-12-31" in multiple places.
+# or closing date (e.g. common equities, ETFs still trading, the CSD dollar
+# spread). Parsers keep it as a real date, never as null: "no expiry" and
+# "not applicable" are different facts. Exposed as one canonical constant
+# so downstream code can compare against it instead of hardcoding
+# "9999-12-31".
 PERPETUAL_EXPIRY: Final[date] = date(9999, 12, 31)
 
+NULL_MARKERS    : Final[frozenset[str]] = frozenset({"-", ""})
+
+# Last line of the BDI table exports seen so far (instrument registries).
+TABLE_FOOTER: Final[str] = (
+    "Informamos que a tabela acima não será publicada no Boletim Completo na versão em PDF"
+)
+NO_RESULT_LINE  : Final[str] = "Nenhum resultado"
+FIELD_SEPARATOR : Final[str] = ";"
+BDI_DATE_FORMAT : Final[str] = "%d/%m/%Y"
+
+# datetime64[ns] ends in 2262 and cannot hold PERPETUAL_EXPIRY.
+DATE_DTYPE : Final[str] = "datetime64[us]"
+
+# Lines searched for the header. The preamble is a few lines of free text
+# whose length B3 may change; the header is never far below it.
+_HEADER_SEARCH_LINES : Final[int] = 20
+
+_DATE_PATTERN               : Final[re.Pattern[str]] = re.compile(r"\d{2}/\d{2}/\d{4}")
+_INTEGER_PATTERN            : Final[re.Pattern[str]] = re.compile(r"-?\d+")
+_INTEGER_THOUSANDS_PATTERN  : Final[re.Pattern[str]] = re.compile(r"\d{1,3}(\.\d{3})+|\d+")
+_DECIMAL_PATTERN            : Final[re.Pattern[str]] = re.compile(r"-?\d+(,\d+)?")
+_BOOLEAN_VALUES             : Final[dict[str, bool]] = {"true": True, "false": False}
+
+
+# --- Errors ---
+
+class BDIFormatError(ValueError):
+    """
+    A BDI file does not match the layout declared for its report.
+
+    Raised for a header that differs from the schema, a missing footer, a
+    row with the wrong number of fields, or a value that does not convert
+    to its column's kind. The whole day is rejected: nothing is coerced
+    or skipped.
+
+    Parameters
+    ----------
+    report : str
+        Report ``api_name``.
+    reason : str
+        What is wrong.
+    trade_date : date | None
+        Date of the file, when known. The parser only sees bytes; readers
+        that know the date fill it in with ``with_trade_date``.
+    column : str | None
+        Canonical column name, for value errors.
+    line : int | None
+        1-based line number in the file.
+    value : str | None
+        Offending raw value.
+    """
+
+    def __init__(
+        self,
+        report     : str,
+        reason     : str,
+        *,
+        trade_date : date | None = None,
+        column     : str | None = None,
+        line       : int | None = None,
+        value      : str | None = None,
+    ) -> None:
+        self.report     : str = report
+        self.reason     : str = reason
+        self.trade_date : date | None = trade_date
+        self.column     : str | None = column
+        self.line       : int | None = line
+        self.value      : str | None = value
+        super().__init__(self._message())
+
+    def with_trade_date(self, trade_date: date) -> BDIFormatError:
+        """
+        Return a copy of this error with ``trade_date`` set.
+
+        Parameters
+        ----------
+        trade_date : date
+            Date of the file that failed.
+
+        Returns
+        -------
+        BDIFormatError
+        """
+        return BDIFormatError(
+            self.report,
+            self.reason,
+            trade_date = trade_date,
+            column     = self.column,
+            line       = self.line,
+            value      = self.value,
+        )
+
+    def _message(self) -> str:
+        where = [f"report={self.report}"]
+        if self.trade_date is not None:
+            where.append(f"date={self.trade_date:%Y-%m-%d}")
+        if self.column is not None:
+            where.append(f"column={self.column}")
+        if self.line is not None:
+            where.append(f"line={self.line}")
+        if self.value is not None:
+            where.append(f"value={self.value!r}")
+        return f"{self.reason} ({', '.join(where)})"
+
+
+# --- Schema ---
+
+class ColumnKind(Enum):
+    """
+    How a BDI column's text is converted.
+
+    Members
+    -------
+    TEXT
+        ``string``, kept exactly as sent (internal and edge spaces too).
+    DATE
+        ``dd/mm/yyyy`` → ``datetime64[us]``, no time zone.
+    INTEGER
+        Optional sign and digits → ``Int64``.
+    INTEGER_THOUSANDS
+        Digits with ``"."`` as thousands separator (``"1.114"``) or plain
+        digits → ``Int64``. Declared only where B3 actually writes the
+        separator; a plain ``INTEGER`` column with ``"1.114"`` fails.
+    DECIMAL
+        Optional sign, digits and ``","`` as decimal separator →
+        ``float64``.
+    BOOLEAN
+        ``true`` / ``false``, case-insensitive (B3 also sends ``True``)
+        → ``boolean``.
+    """
+
+    TEXT              = "text"
+    DATE              = "date"
+    INTEGER           = "integer"
+    INTEGER_THOUSANDS = "integer_thousands"
+    DECIMAL           = "decimal"
+    BOOLEAN           = "boolean"
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnSpec:
+    """
+    One column of a BDI report.
+
+    Parameters
+    ----------
+    source_name : str
+        Header text exactly as B3 writes it (Portuguese).
+    name : str
+        Canonical English name in the parsed DataFrame.
+    kind : ColumnKind
+        How values are converted.
+    """
+
+    source_name : str
+    name        : str
+    kind        : ColumnKind
+
+
+@dataclass(frozen=True, slots=True)
+class ReportSchema:
+    """
+    Declared layout of one BDI report.
+
+    Parameters
+    ----------
+    report : str
+        Report ``api_name``, used in error messages.
+    columns : tuple[ColumnSpec, ...]
+        Every column, in file order.
+    footer : str
+        Exact text of the mandatory last line.
+    """
+
+    report  : str
+    columns : tuple[ColumnSpec, ...]
+    footer  : str
+
+    @property
+    def header_line(self) -> str:
+        """The header line exactly as it must appear in the file."""
+        return FIELD_SEPARATOR.join(column.source_name for column in self.columns)
+
+
+# --- Reader ---
+
+def read_bdi_table(source: str | Path | bytes, schema: ReportSchema) -> pd.DataFrame:
+    """
+    Parse a BDI table export strictly against ``schema``.
+
+    Parameters
+    ----------
+    source : str | Path | bytes
+        Path to a downloaded CSV, or its raw bytes.
+    schema : ReportSchema
+        Declared layout of the report.
+
+    Returns
+    -------
+    pd.DataFrame
+        One column per ``schema.columns`` entry, named and typed as
+        declared, in file order. Empty (zero rows, same columns and
+        dtypes) when the data section is only ``Nenhum resultado``.
+
+    Raises
+    ------
+    BDIFormatError
+        If the file does not match the schema (see the module docstring).
+    """
+    raw = source if isinstance(source, bytes) else Path(source).read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise BDIFormatError(schema.report, f"file is not valid UTF-8: {exc}") from exc
+
+    lines = [line.removesuffix("\r") for line in text.split("\n")]
+    header_index = _find_header(lines, schema)
+    footer_index = _find_footer(lines, schema)
+    if footer_index <= header_index:
+        raise BDIFormatError(schema.report, "footer found before the header")
+
+    first_data_index = header_index + 1
+    data_lines = lines[first_data_index:footer_index]
+
+    if [line.strip() for line in data_lines] == [NO_RESULT_LINE]:
+        return _empty_frame(schema)
+
+    rows = _split_rows(data_lines, first_data_index, schema)
+    columns = list(zip(*rows)) if rows else [()] * len(schema.columns)
+    first_data_line = first_data_index + 1
+
+    return pd.DataFrame(
+        {
+            spec.name: _convert(values, spec, first_data_line, schema.report)
+            for spec, values in zip(schema.columns, columns)
+        }
+    )
+
+
+def _find_header(lines: Sequence[str], schema: ReportSchema) -> int:
+    expected = schema.header_line
+    for index, line in enumerate(lines[:_HEADER_SEARCH_LINES]):
+        if line == expected:
+            return index
+
+    candidate = next(
+        (line for line in lines[:_HEADER_SEARCH_LINES] if line.count(FIELD_SEPARATOR) > 1),
+        None,
+    )
+    raise BDIFormatError(
+        schema.report,
+        f"header not found in the first {_HEADER_SEARCH_LINES} lines. "
+        f"Expected {expected!r}; closest line found {candidate!r}",
+    )
+
+
+def _find_footer(lines: Sequence[str], schema: ReportSchema) -> int:
+    for index in range(len(lines) - 1, -1, -1):
+        if not lines[index].strip():
+            continue
+        if lines[index] == schema.footer:
+            return index
+        raise BDIFormatError(
+            schema.report,
+            f"last line is not the expected footer {schema.footer!r}; "
+            "the file may be truncated",
+            line  = index + 1,
+            value = lines[index][:120],
+        )
+    raise BDIFormatError(schema.report, "file is empty")
+
+
+def _split_rows(
+    data_lines       : Sequence[str],
+    first_data_index : int,
+    schema           : ReportSchema,
+) -> list[list[str]]:
+    expected_fields = len(schema.columns)
+    rows: list[list[str]] = []
+    for offset, line in enumerate(data_lines):
+        fields = line.split(FIELD_SEPARATOR)
+        if len(fields) != expected_fields:
+            raise BDIFormatError(
+                schema.report,
+                f"row has {len(fields)} fields, expected {expected_fields}",
+                line  = first_data_index + offset + 1,
+                value = line[:120],
+            )
+        rows.append(fields)
+    return rows
+
+
+def _empty_frame(schema: ReportSchema) -> pd.DataFrame:
+    return pd.DataFrame(
+        {spec.name: _convert((), spec, 0, schema.report) for spec in schema.columns}
+    )
+
+
+# --- Value conversion ---
+
+def _convert(
+    values          : Sequence[str],
+    spec            : ColumnSpec,
+    first_data_line : int,
+    report          : str,
+) -> pd.Series:
+    if spec.kind is ColumnKind.TEXT:
+        return pd.Series(
+            [None if value in NULL_MARKERS else value for value in values], dtype="string"
+        )
+
+    converter, dtype = _CONVERTERS[spec.kind]
+    # Few distinct values per column: convert each once, then map.
+    converted: dict[str, object] = {}
+    for value in set(values) - NULL_MARKERS:
+        result = converter(value)
+        if result is None:
+            row = values.index(value)
+            raise BDIFormatError(
+                report,
+                f"value is not a valid {spec.kind.value}",
+                column = spec.name,
+                line   = first_data_line + row,
+                value  = value,
+            )
+        converted[value] = result
+
+    mapped = [converted.get(value) for value in values]
+    if spec.kind is ColumnKind.DATE:
+        return pd.Series(
+            np.array([np.datetime64("NaT", "us") if day is None else day for day in mapped],
+                     dtype=DATE_DTYPE)
+        )
+    return pd.Series(mapped, dtype=dtype)
+
+
+def _to_date(value: str) -> np.datetime64 | None:
+    if not _DATE_PATTERN.fullmatch(value):
+        return None
+    try:
+        return np.datetime64(datetime.strptime(value, BDI_DATE_FORMAT).date(), "us")
+    except ValueError:
+        return None
+
+
+def _to_integer(value: str) -> int | None:
+    return int(value) if _INTEGER_PATTERN.fullmatch(value) else None
+
+
+def _to_integer_thousands(value: str) -> int | None:
+    if not _INTEGER_THOUSANDS_PATTERN.fullmatch(value):
+        return None
+    return int(value.replace(".", ""))
+
+
+def _to_decimal(value: str) -> float | None:
+    if not _DECIMAL_PATTERN.fullmatch(value):
+        return None
+    return float(value.replace(",", "."))
+
+
+def _to_boolean(value: str) -> bool | None:
+    return _BOOLEAN_VALUES.get(value.lower())
+
+
+_CONVERTERS: Final[dict[ColumnKind, tuple[Callable[[str], object | None], str]]] = {
+    ColumnKind.DATE              : (_to_date, DATE_DTYPE),
+    ColumnKind.INTEGER           : (_to_integer, "Int64"),
+    ColumnKind.INTEGER_THOUSANDS : (_to_integer_thousands, "Int64"),
+    ColumnKind.DECIMAL           : (_to_decimal, "float64"),
+    ColumnKind.BOOLEAN           : (_to_boolean, "boolean"),
+}
+
+
+# --- Percentages (BTBLoanBalance) ---
 
 def parse_percentage(series: pd.Series) -> pd.Series:
     """

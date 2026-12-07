@@ -25,7 +25,9 @@ Identical to the collector pipelines, resolved via ``common.resolve_dates``:
 
 For the DataFrame readers, dates with no corresponding object in S3 are
 skipped with a warning rather than raising — a partial result across a
-wide range is more useful than an all-or-nothing failure. The single-date
+wide range is more useful than an all-or-nothing failure. A file that
+exists but fails its parser's layout checks is different: it raises
+``BDIFormatError`` and stops the read. The single-date
 ``fetch_*_file`` and ``read_tick_by_tick_metadata`` raise
 ``FileNotFoundError`` instead, and only for a missing object: credential,
 permission and network errors propagate unchanged.
@@ -41,7 +43,7 @@ from typing import Final
 
 import pandas as pd
 
-from ..bdi.parsers import read_bdi_report_file
+from ..bdi.parsers import BDIFormatError, read_bdi_report_file
 from ..common import parse_date, resolve_dates
 from ..tick_by_tick import FeedType
 from ..tick_by_tick._contract import ContractViolationError, TicksProvenance
@@ -96,6 +98,10 @@ def read_bdi_report(api_name: str, dates: DateInput) -> pd.DataFrame:
         If ``api_name`` is not a known report in the catalog.
     NotImplementedError
         If no parser is registered yet for ``api_name``.
+    BDIFormatError
+        If a date's file does not match the report's declared layout. The
+        whole read stops, with the date in the error; only a date with no
+        file at all is skipped with a warning.
     """
     frames: list[pd.DataFrame] = []
 
@@ -108,7 +114,12 @@ def read_bdi_report(api_name: str, dates: DateInput) -> pd.DataFrame:
             )
             continue
 
-        frame = read_bdi_report_file(content, report_name=api_name)
+        try:
+            frame = read_bdi_report_file(content, report_name=api_name)
+        except BDIFormatError as exc:
+            # A day that fails the layout checks stops the read: a warning
+            # here would leave a silent hole in a daily snapshot.
+            raise exc.with_trade_date(trade_date) from exc
         # The parser only sees bytes; without this column, rows from
         # several dates of a daily snapshot could not be told apart.
         frame.insert(
