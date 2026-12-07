@@ -31,7 +31,7 @@ _DTYPES = {
     ColumnKind.DATE: "datetime64[us]",
     ColumnKind.INTEGER: "Int64",
     ColumnKind.INTEGER_THOUSANDS: "Int64",
-    ColumnKind.DECIMAL: "float64",
+    ColumnKind.DECIMAL: "Float64",
     ColumnKind.BOOLEAN: "boolean",
 }
 

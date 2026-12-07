@@ -45,7 +45,7 @@ below come from the 2026-11-27 file (9,752 instruments).
 | date | `dd/mm/yyyy` | `datetime64[us]`, no time zone |
 | integer | digits | `Int64` |
 | integer with thousands | `1.114` or `999` | `Int64` |
-| decimal | `0,00025` (comma) | `float64` |
+| decimal | `0,00025` (comma); `-0,015` is negative, `-` alone is null | `Float64` (nullable) |
 | boolean | `true` / `false` / `True` (case-insensitive) | `boolean` |
 
 **Dates are `datetime64[us]`, not `[ns]`.** `31/12/9999` is a real value (no expiry; e.g.

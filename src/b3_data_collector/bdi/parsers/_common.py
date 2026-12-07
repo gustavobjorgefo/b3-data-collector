@@ -5,20 +5,25 @@ Shared parsing helpers reused across individual report parsers.
 
 The main piece is ``read_bdi_table``: a strict reader for the BDI CSV
 export, driven by a ``ReportSchema`` declared in each report module. It
-knows the layout every BDI table export shares — a free-text preamble,
-the column header, the data rows and a fixed footer line — and checks
-all of it instead of skipping lines by position:
+knows the layout BDI table exports share — a free-text preamble, the
+column header, the data rows and, for some reports, a fixed footer line —
+and checks all of it instead of skipping lines by position:
 
 - the header must match the schema exactly (names and order), so a
   layout change makes the day fail instead of shifting columns;
-- the footer is mandatory, so a truncated file fails too;
+- when the schema declares a footer it is mandatory, so a truncated file
+  fails too. Reports without a footer end at the last data row, with or
+  without a final newline; a file cut exactly at the end of a row cannot
+  be detected there;
 - every data row must have exactly one field per column;
-- a data section made only of the line ``Nenhum resultado`` (weekends,
-  holidays) is a valid, empty table;
+- when the schema declares a no-result line, a data section made only of
+  that line (weekends, holidays) is a valid, empty table; the line mixed
+  with other rows fails;
 - values are read as text and converted by the kind declared for their
-  column. Only ``"-"`` and the empty string become null; any other value
-  that does not convert raises ``BDIFormatError`` naming the column, the
-  file line and the value. Nothing is coerced silently.
+  column. Only ``"-"`` and the empty string become null (``"-0,015"`` is a
+  negative number); any other value that does not convert raises
+  ``BDIFormatError`` naming the column, the file line and the value.
+  Nothing is coerced silently.
 
 What does not belong here: which columns a report has and their types
 (each report module declares its schema), and any filtering of rows or
@@ -48,7 +53,8 @@ PERPETUAL_EXPIRY: Final[date] = date(9999, 12, 31)
 
 NULL_MARKERS    : Final[frozenset[str]] = frozenset({"-", ""})
 
-# Last line of the BDI table exports seen so far (instrument registries).
+# Last line of the instrument registry exports. Other reports (e.g. the
+# consolidated trades) have no footer.
 TABLE_FOOTER: Final[str] = (
     "Informamos que a tabela acima não será publicada no Boletim Completo na versão em PDF"
 )
@@ -167,11 +173,13 @@ class ColumnKind(Enum):
         Optional sign and digits → ``Int64``.
     INTEGER_THOUSANDS
         Digits with ``"."`` as thousands separator (``"1.114"``) or plain
-        digits → ``Int64``. Declared only where B3 actually writes the
-        separator; a plain ``INTEGER`` column with ``"1.114"`` fails.
+        digits → ``Int64``. No sign: these are counts. Declared only where
+        B3 actually writes the separator; a plain ``INTEGER`` column with
+        ``"1.114"`` fails.
     DECIMAL
-        Optional sign, digits and ``","`` as decimal separator →
-        ``float64``.
+        Optional ``-``, digits and ``","`` as decimal separator →
+        ``Float64`` (nullable). ``"-"`` alone is null; ``"-0,015"`` is a
+        number.
     BOOLEAN
         ``true`` / ``false``, case-insensitive (B3 also sends ``True``)
         → ``boolean``.
@@ -216,13 +224,19 @@ class ReportSchema:
         Report ``api_name``, used in error messages.
     columns : tuple[ColumnSpec, ...]
         Every column, in file order.
-    footer : str
-        Exact text of the mandatory last line.
+    footer : str | None
+        Exact text of the mandatory last line, or ``None`` for reports
+        that end at the last data row.
+    no_result_line : str | None
+        Line B3 writes alone after the header on days without data
+        (weekends, holidays); such a file parses to an empty table.
+        ``None`` if the report has no such marker.
     """
 
-    report  : str
-    columns : tuple[ColumnSpec, ...]
-    footer  : str
+    report         : str
+    columns        : tuple[ColumnSpec, ...]
+    footer         : str | None
+    no_result_line : str | None = NO_RESULT_LINE
 
     @property
     def header_line(self) -> str:
@@ -248,7 +262,7 @@ def read_bdi_table(source: str | Path | bytes, schema: ReportSchema) -> pd.DataF
     pd.DataFrame
         One column per ``schema.columns`` entry, named and typed as
         declared, in file order. Empty (zero rows, same columns and
-        dtypes) when the data section is only ``Nenhum resultado``.
+        dtypes) when the data section is only ``schema.no_result_line``.
 
     Raises
     ------
@@ -263,18 +277,24 @@ def read_bdi_table(source: str | Path | bytes, schema: ReportSchema) -> pd.DataF
 
     lines = [line.removesuffix("\r") for line in text.split("\n")]
     header_index = _find_header(lines, schema)
-    footer_index = _find_footer(lines, schema)
-    if footer_index <= header_index:
+    end_index = _find_data_end(lines, schema)
+    if end_index <= header_index:
         raise BDIFormatError(schema.report, "footer found before the header")
 
     first_data_index = header_index + 1
-    data_lines = lines[first_data_index:footer_index]
+    data_lines = lines[first_data_index:end_index]
 
-    if [line.strip() for line in data_lines] == [NO_RESULT_LINE]:
+    if schema.no_result_line is not None and (
+        [line.strip() for line in data_lines] == [schema.no_result_line]
+    ):
         return _empty_frame(schema)
+    if not data_lines:
+        # B3 marks empty days explicitly; a header with nothing after it is
+        # a broken file, not an empty day.
+        raise BDIFormatError(schema.report, "no data rows after the header")
 
     rows = _split_rows(data_lines, first_data_index, schema)
-    columns = list(zip(*rows)) if rows else [()] * len(schema.columns)
+    columns = list(zip(*rows))
     first_data_line = first_data_index + 1
 
     return pd.DataFrame(
@@ -302,10 +322,13 @@ def _find_header(lines: Sequence[str], schema: ReportSchema) -> int:
     )
 
 
-def _find_footer(lines: Sequence[str], schema: ReportSchema) -> int:
+def _find_data_end(lines: Sequence[str], schema: ReportSchema) -> int:
+    """Index one past the last data line: the footer, or the last non-blank line."""
     for index in range(len(lines) - 1, -1, -1):
         if not lines[index].strip():
             continue
+        if schema.footer is None:
+            return index + 1
         if lines[index] == schema.footer:
             return index
         raise BDIFormatError(
@@ -415,7 +438,7 @@ _CONVERTERS: Final[dict[ColumnKind, tuple[Callable[[str], object | None], str]]]
     ColumnKind.DATE              : (_to_date, DATE_DTYPE),
     ColumnKind.INTEGER           : (_to_integer, "Int64"),
     ColumnKind.INTEGER_THOUSANDS : (_to_integer_thousands, "Int64"),
-    ColumnKind.DECIMAL           : (_to_decimal, "float64"),
+    ColumnKind.DECIMAL           : (_to_decimal, "Float64"),
     ColumnKind.BOOLEAN           : (_to_boolean, "boolean"),
 }
 
