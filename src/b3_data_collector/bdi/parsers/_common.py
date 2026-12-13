@@ -16,6 +16,9 @@ and checks all of it instead of skipping lines by position:
   without a final newline; a file cut exactly at the end of a row cannot
   be detected there;
 - every data row must have exactly one field per column;
+- when the schema declares ``max_rows``, more data rows than that fail.
+  Reports whose file has no date column and holds a single day use it, so
+  extra rows are never labelled with the same date without notice;
 - when the schema declares a no-result line, a data section made only of
   that line (weekends, holidays) is a valid, empty table; the line mixed
   with other rows fails. B3 also published a short variant, made of the
@@ -235,12 +238,17 @@ class ReportSchema:
         (weekends, holidays); such a file parses to an empty table, both
         in the full layout and in the short one (header and this line
         only). ``None`` if the report has no such marker.
+    max_rows : int | None
+        Most data rows a valid file may hold, or ``None`` for no limit.
+        A file with more fails. Zero rows is still accepted only through
+        the no-result layouts.
     """
 
     report         : str
     columns        : tuple[ColumnSpec, ...]
     footer         : str | None
     no_result_line : str | None = NO_RESULT_LINE
+    max_rows       : int | None = None
 
     @property
     def header_line(self) -> str:
@@ -320,6 +328,13 @@ def read_bdi_table(source: str | Path | bytes, schema: ReportSchema) -> pd.DataF
         # B3 marks empty days explicitly; a header with nothing after it is
         # a broken file, not an empty day.
         raise BDIFormatError(schema.report, "no data rows after the header")
+    if schema.max_rows is not None and len(data_lines) > schema.max_rows:
+        raise BDIFormatError(
+            schema.report,
+            f"{len(data_lines)} data rows; the report allows at most {schema.max_rows}",
+            line  = first_data_index + schema.max_rows + 1,
+            value = data_lines[schema.max_rows][:120],
+        )
 
     rows = _split_rows(data_lines, first_data_index, schema)
     columns = list(zip(*rows))

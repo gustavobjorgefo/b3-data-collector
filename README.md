@@ -36,7 +36,7 @@ Rather than duplicate ingestion logic in both, it was extracted into this standa
 | BDI reports — collection | Implemented | Download and archive to S3 for all enabled reports in the catalog (fixed income, securities lending, indices, and more). |
 | Tick-by-tick — collection (RV / DERIV) | Implemented | Download → extract → partition → upload pipeline; both the raw ZIP archive *and* the final tick-level Parquet are archived to S3. |
 | Read-access layer (`reader`) | Implemented | `read_bdi_report()` and `read_tick_by_tick()` pull already-collected data back from S3 into a single DataFrame, across one date or a range; `fetch_*_file()` and `read_tick_by_tick_metadata()` give the raw files and the ticks provenance, one date at a time. |
-| BDI report parsers | In progress | Four parsers implemented (`BTBLoanBalance`, `InstrumentsDerivatives`, `InstrumentsEquities`, `ConsolidatedTradesDerivatives`) out of 60+ reports in the catalog. Adding a parser for a new report is a small, self-contained, well-documented task — see Roadmap. |
+| BDI report parsers | In progress | Five parsers implemented (`BTBLoanBalance`, `InstrumentsDerivatives`, `InstrumentsEquities`, `ConsolidatedTradesDerivatives`, `DIover`) out of 60+ reports in the catalog. Adding a parser for a new report is a small, self-contained, well-documented task — see Roadmap. |
 | Scheduling | Implemented | Daily entrypoint scripts (`run_daily.py`), designed for cron / Task Scheduler. |
 | Notifications | Not included | Removed from this public version to avoid exposing email/SMTP configuration surface — see Roadmap. |
 
@@ -87,7 +87,7 @@ B3 distribution ZIP  ->  download  ->  extract  ->  partition  ->  upload ticks
                                           local only)                  by year)
 ```
 
-**BDI parsers — strict layout.** Parsers built on `bdi/parsers/_common.read_bdi_table` declare each report's schema (B3 header text, canonical name and type of every column) and check the file against it: exact header, the footer when the report has one, exact field count, `Nenhum resultado` as an empty table, and only `-` or empty as null. Anything else fails the day with `BDIFormatError` instead of shifting columns or nulling values. Contracts: [`docs/bdi/`](docs/bdi/) (instrument registries and derivatives consolidated trades so far).
+**BDI parsers — strict layout.** Parsers built on `bdi/parsers/_common.read_bdi_table` declare each report's schema (B3 header text, canonical name and type of every column) and check the file against it: exact header, the footer when the report has one, exact field count, `Nenhum resultado` as an empty table, and only `-` or empty as null. Anything else fails the day with `BDIFormatError` instead of shifting columns or nulling values. Contracts: [`docs/bdi/`](docs/bdi/) (instrument registries, derivatives consolidated trades and DI over so far).
 
 **Tick-by-tick — Parquet contract.** The ticks Parquet in S3 follows a versioned contract, shared by both feeds: column order and types, a `timestamp` in `America/Sao_Paulo`, the raw B3 time kept in `time_raw`, rows in TXT order, and provenance in the Parquet footer (ZIP SHA-256, TXT row count, schema version, collector version and commit). A date whose TXT breaks the contract fails instead of being published. See [`docs/tick_by_tick_parquet_contract.md`](docs/tick_by_tick_parquet_contract.md).
 
@@ -268,6 +268,7 @@ The BDI catalog covers 60+ reports across fixed income, equities, options, and i
 - [`docs/bdi/instruments_derivatives.md`](docs/bdi/instruments_derivatives.md) / [`docs/bdi/instruments_equities.md`](docs/bdi/instruments_equities.md) — parsed contract of the instrument registries: B3 header, glossary field and type of every column.
 - [`docs/known_data_issues.md`](docs/known_data_issues.md) — problems in the stored data (BDI "no result" files on weekdays, incomplete tick days), with one CSV row per report and date.
 - [`docs/bdi/consolidated_trades_derivatives.md`](docs/bdi/consolidated_trades_derivatives.md) — parsed contract of the derivatives consolidated trades, including the settlement price and the units per contract type.
+- [`docs/bdi/di_over.md`](docs/bdi/di_over.md) — parsed contract of the DI over: the day the rate refers to versus when it becomes known, the daily factor and its relation to the Selic and to the official DI.
 - [`docs/reports_catalog.md`](docs/reports_catalog.md) — simplified reference table (report name in Portuguese/English, section, API identifier).
 - [`docs/report_descriptions_en.md`](docs/report_descriptions_en.md) / [`docs/report_descriptions_pt.md`](docs/report_descriptions_pt.md) — a short description of what each report contains, in English and Portuguese.
 

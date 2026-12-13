@@ -8,6 +8,22 @@ the public API).
 Releases are git tags (`vX.Y.Z`). A published tag is never moved or recreated: a fix
 after publication gets a new patch version.
 
+## [Unreleased]
+
+### Added
+
+- Parser for `DIover` (DI over, Renda Fixa): `operation_count` (`Int64`),
+  `financial_volume`, `average_rate`, `daily_factor`, `selic_rate` (`Float64`), one row
+  per file. `report_date` is the day the rate refers to (checked against the Central
+  Bank's CDI series 12); the value is known only after that day's close. Contract,
+  publication times and the relation between `daily_factor`, the Selic and the official
+  DI in [`docs/bdi/di_over.md`](docs/bdi/di_over.md). Scan of the 148 archived files on
+  2026-12-13: 116 with a row, 19 full and 13 short empty-day files, zero
+  `BDIFormatError`.
+- `ReportSchema.max_rows`: the most data rows a valid file may hold (default `None`, no
+  limit). `DIover` sets 1, so a file with more rows fails instead of labelling them all
+  with the same `report_date`.
+
 ## [0.4.1] - 2026-12-13
 
 ### Fixed

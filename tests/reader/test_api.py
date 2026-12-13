@@ -195,6 +195,29 @@ class TestReadBdiReportLayoutChecks:
         assert len(df) == 13
         assert set(df["report_date"]) == {pd.Timestamp("2026-11-27")}
 
+    def test_di_over_row_is_labelled_with_its_s3_date(self, s3_bucket):
+        report = CATALOG_BY_NAME["DIover"]
+        for trade_date, name in (
+            (date(2026, 11, 19), "DIover-2026-11-19-average-above-selic.csv"),
+            (date(2026, 11, 20), "DIover-2026-11-20-no-result.csv"),
+            (date(2026, 11, 22), "DIover-2026-11-22-no-result-short.csv"),
+            (date(2026, 11, 27), "DIover-2026-11-27.csv"),
+        ):
+            key = _build_s3_key(report.section, "DIover", trade_date)
+            s3_bucket.put_object(
+                Bucket="test-bucket", Key=key, Body=(_BDI_FIXTURES / name).read_bytes()
+            )
+
+        df = api.read_bdi_report(
+            "DIover",
+            dates=[date(2026, 11, 19), date(2026, 11, 20), date(2026, 11, 22), date(2026, 11, 27)],
+        )
+
+        assert df["report_date"].tolist() == [
+            pd.Timestamp("2026-11-19"), pd.Timestamp("2026-11-27"),
+        ]
+        assert df["average_rate"].tolist() == pytest.approx([13.66, 13.65])
+
     def test_day_failing_layout_checks_stops_the_read_with_its_date(self, s3_bucket, caplog):
         extract = (_BDI_FIXTURES / "InstrumentsDerivatives-2026-11-27-extract.csv").read_bytes()
         broken = extract.replace("Dias úteis".encode(), b"Dias uteis")

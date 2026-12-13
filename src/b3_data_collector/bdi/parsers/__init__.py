@@ -10,7 +10,8 @@ Adding support for a new report:
 
     1. Write ``_<report_name>.py`` declaring a ``SCHEMA``
        (``_common.ReportSchema``: B3 header text, canonical name and
-       ``ColumnKind`` of every column, plus the footer line) and a
+       ``ColumnKind`` of every column, plus the footer line and, for a
+       single-day file without a date column, ``max_rows``) and a
        ``read_<report_name>(source) -> pd.DataFrame`` function that calls
        ``_common.read_bdi_table(source, SCHEMA)``, decorated with
        ``@register_parser("<ApiName>")``.
@@ -27,6 +28,7 @@ from __future__ import annotations
 from . import (
     _btb_loan_balance,  # noqa: F401  (imported for @register_parser side effect)
     _consolidated_trades_derivatives,  # noqa: F401  (imported for @register_parser side effect)
+    _di_over,  # noqa: F401  (imported for @register_parser side effect)
     _instruments_derivatives,  # noqa: F401  (imported for @register_parser side effect)
     _instruments_equities,  # noqa: F401  (imported for @register_parser side effect)
 )
