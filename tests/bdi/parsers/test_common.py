@@ -253,6 +253,39 @@ class TestShortNoResult:
             read_bdi_table(self.SHORT, schema)
 
 
+class TestMaxRows:
+    """``max_rows`` caps the data rows; the no-result layouts still give zero rows."""
+
+    SCHEMA_ONE_ROW = ReportSchema(SCHEMA.report, SCHEMA.columns, TABLE_FOOTER, max_rows=1)
+    ROW = "ABC;30/06/2026;10;1.114;0,25;true"
+
+    def test_a_single_row_is_accepted(self):
+        assert len(read_bdi_table(_file(self.ROW), self.SCHEMA_ONE_ROW)) == 1
+
+    def test_more_rows_fail_naming_the_first_extra_line(self):
+        with pytest.raises(BDIFormatError, match="2 data rows; the report allows at most 1") as info:
+            read_bdi_table(_file(self.ROW, "DEF;-;-;-;-;-"), self.SCHEMA_ONE_ROW)
+
+        assert info.value.line == 6
+        assert info.value.value == "DEF;-;-;-;-;-"
+
+    @pytest.mark.parametrize(
+        "content",
+        [_file("Nenhum resultado"), (HEADER + "\nNenhum resultado").encode("utf-8-sig")],
+        ids=["full", "short"],
+    )
+    def test_no_result_layouts_are_still_empty(self, content):
+        assert read_bdi_table(content, self.SCHEMA_ONE_ROW).empty
+
+    def test_header_without_rows_still_fails(self):
+        with pytest.raises(BDIFormatError, match="no data rows"):
+            read_bdi_table(_file(), self.SCHEMA_ONE_ROW)
+
+    def test_default_has_no_limit(self):
+        assert SCHEMA.max_rows is None
+        assert len(read_bdi_table(_file(*[self.ROW] * 3), SCHEMA)) == 3
+
+
 class TestValues:
     def test_dash_and_empty_are_null_in_every_kind(self):
         df = read_bdi_table(_file("-;-;-;-;-;-", ";;;;;"), SCHEMA)
