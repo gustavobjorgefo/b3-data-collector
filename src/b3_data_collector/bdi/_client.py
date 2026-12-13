@@ -17,6 +17,10 @@ Endpoint
 POST https://arquivos.b3.com.br/bdi/table/export/csv?lang=pt-BR
 Body : {"Name": "<api_name>", "Date": "YYYY-MM-DD",
         "FinalDate": "YYYY-MM-DD", "ClientId": "", "Filters": {}}
+
+``Date`` and ``FinalDate`` are both inclusive. The daily pipeline sends the
+same day in both; the yearly command sends a whole calendar year, and B3
+then answers with a different layout (see ``_yearly_content``).
 """
 
 from __future__ import annotations
@@ -48,22 +52,58 @@ _NO_RESULT_LINE : Final[re.Pattern[bytes]] = re.compile(rb"^Nenhum resultado\r?$
 
 # --- Public API ---
 
+def build_export_payload(api_name: str, first_date: date, final_date: date) -> dict[str, object]:
+    """
+    Build the JSON body of a BDI export request.
+
+    Kept separate so the yearly manifest records exactly what was sent.
+
+    Parameters
+    ----------
+    api_name : str
+        Report identifier as used in the BDI API.
+    first_date : date
+        First day requested, inclusive.
+    final_date : date
+        Last day requested, inclusive.
+
+    Returns
+    -------
+    dict[str, object]
+        The request body.
+    """
+    return {
+        "Name"      : api_name,
+        "Date"      : f"{first_date:%Y-%m-%d}",
+        "FinalDate" : f"{final_date:%Y-%m-%d}",
+        "ClientId"  : "",
+        "Filters"   : {},
+    }
+
+
 def fetch_report_csv(
     api_name   : str,
     trade_date : date,
     timeout    : int = _REQUEST_TIMEOUT,
+    *,
+    final_date : date | None = None,
 ) -> bytes | None:
     """
-    Fetch the CSV export for a single BDI report and trading date.
+    Fetch the CSV export for a single BDI report and trading date or range.
 
     Parameters
     ----------
     api_name : str
         Report identifier as used in the BDI API (e.g. ``"DailyAverageStocks"``).
     trade_date : date
-        Trading date to request.
+        Trading date to request; the first day of the range when
+        ``final_date`` is given.
     timeout : int, optional
         HTTP request timeout in seconds. Default is ``60``.
+    final_date : date | None, optional
+        Last day of the range, inclusive. ``None`` (default) requests
+        ``trade_date`` alone. Keyword-only, so existing calls keep their
+        meaning.
 
     Returns
     -------
@@ -79,16 +119,10 @@ def fetch_report_csv(
     requests.RequestException
         For network-level errors (timeout, connection refused, etc.).
     """
-    date_str = f"{trade_date:%Y-%m-%d}"
-    payload  = {
-        "Name"      : api_name,
-        "Date"      : date_str,
-        "FinalDate" : date_str,
-        "ClientId"  : "",
-        "Filters"   : {},
-    }
+    final_date = final_date or trade_date
+    payload    = build_export_payload(api_name, trade_date, final_date)
 
-    logger.debug("Fetching BDI report '%s' for %s", api_name, trade_date)
+    logger.debug("Fetching BDI report '%s' for %s to %s", api_name, trade_date, final_date)
 
     response = requests.post(_BDI_EXPORT_URL, json=payload, timeout=timeout)
 
