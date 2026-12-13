@@ -161,14 +161,14 @@ The `.env` is looked up only at the root of this repository's checkout. When the
 Install it pinned to a release tag, so the consuming project (e.g. `ibexQuant`, `DerivsLab`) always gets the same code:
 
 ```bash
-pip install "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.4.0"
+pip install "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.4.1"
 ```
 
 or, in that project's `pyproject.toml`:
 
 ```toml
 dependencies = [
-    "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.4.0",
+    "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.4.1",
 ]
 ```
 
@@ -266,6 +266,7 @@ See [`examples/`](examples/) for two runnable scripts against real (trimmed) B3 
 The BDI catalog covers 60+ reports across fixed income, equities, options, and indices.
 
 - [`docs/bdi/instruments_derivatives.md`](docs/bdi/instruments_derivatives.md) / [`docs/bdi/instruments_equities.md`](docs/bdi/instruments_equities.md) — parsed contract of the instrument registries: B3 header, glossary field and type of every column.
+- [`docs/known_data_issues.md`](docs/known_data_issues.md) — problems in the stored data (BDI "no result" files on weekdays, incomplete tick days), with one CSV row per report and date.
 - [`docs/bdi/consolidated_trades_derivatives.md`](docs/bdi/consolidated_trades_derivatives.md) — parsed contract of the derivatives consolidated trades, including the settlement price and the units per contract type.
 - [`docs/reports_catalog.md`](docs/reports_catalog.md) — simplified reference table (report name in Portuguese/English, section, API identifier).
 - [`docs/report_descriptions_en.md`](docs/report_descriptions_en.md) / [`docs/report_descriptions_pt.md`](docs/report_descriptions_pt.md) — a short description of what each report contains, in English and Portuguese.

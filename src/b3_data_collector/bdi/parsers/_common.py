@@ -18,7 +18,10 @@ and checks all of it instead of skipping lines by position:
 - every data row must have exactly one field per column;
 - when the schema declares a no-result line, a data section made only of
   that line (weekends, holidays) is a valid, empty table; the line mixed
-  with other rows fails;
+  with other rows fails. B3 also published a short variant, made of the
+  header and that line only (no preamble, no footer); it is accepted only
+  when the whole file is exactly that, and any other file that opens on
+  the header fails;
 - values are read as text and converted by the kind declared for their
   column. Only ``"-"`` and the empty string become null (``"-0,015"`` is a
   negative number); any other value that does not convert raises
@@ -229,8 +232,9 @@ class ReportSchema:
         that end at the last data row.
     no_result_line : str | None
         Line B3 writes alone after the header on days without data
-        (weekends, holidays); such a file parses to an empty table.
-        ``None`` if the report has no such marker.
+        (weekends, holidays); such a file parses to an empty table, both
+        in the full layout and in the short one (header and this line
+        only). ``None`` if the report has no such marker.
     """
 
     report         : str
@@ -242,6 +246,18 @@ class ReportSchema:
     def header_line(self) -> str:
         """The header line exactly as it must appear in the file."""
         return FIELD_SEPARATOR.join(column.source_name for column in self.columns)
+
+    @property
+    def short_no_result_text(self) -> str | None:
+        """
+        Whole content of the short empty-day file, or ``None``.
+
+        Header, a single LF and the no-result line, nothing else. Seen on
+        Sundays archived before the collector stopped requesting weekends.
+        """
+        if self.no_result_line is None:
+            return None
+        return f"{self.header_line}\n{self.no_result_line}"
 
 
 # --- Reader ---
@@ -275,8 +291,20 @@ def read_bdi_table(source: str | Path | bytes, schema: ReportSchema) -> pd.DataF
     except UnicodeDecodeError as exc:
         raise BDIFormatError(schema.report, f"file is not valid UTF-8: {exc}") from exc
 
+    if schema.short_no_result_text is not None and text.strip() == schema.short_no_result_text:
+        return _empty_frame(schema)
+
     lines = [line.removesuffix("\r") for line in text.split("\n")]
     header_index = _find_header(lines, schema)
+    if header_index == 0:
+        # Every B3 export with data starts with a description; a file that
+        # opens on the header is only valid as the exact short no-result file.
+        raise BDIFormatError(
+            schema.report,
+            "file starts with the header but is not the short no-result file "
+            "(header, LF, no-result line)",
+            line=1,
+        )
     end_index = _find_data_end(lines, schema)
     if end_index <= header_index:
         raise BDIFormatError(schema.report, "footer found before the header")

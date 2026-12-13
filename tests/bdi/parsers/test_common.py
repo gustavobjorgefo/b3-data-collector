@@ -83,9 +83,19 @@ class TestLayout:
         assert len(df) == 1
 
     def test_bom_is_not_part_of_the_first_column_name(self):
-        content = (HEADER + "\nABC;-;-;-;-;-\n" + TABLE_FOOTER).encode("utf-8-sig")
+        content = _file("ABC;-;-;-;-;-")
+        assert content.startswith(b"\xef\xbb\xbf")
 
         assert len(read_bdi_table(content, SCHEMA)) == 1
+        assert len(read_bdi_table(TestShortNoResult.SHORT, SCHEMA)) == 0
+
+    def test_file_opening_on_the_header_with_rows_fails(self):
+        content = (HEADER + "\nABC;-;-;-;-;-\n" + TABLE_FOOTER).encode("utf-8-sig")
+
+        with pytest.raises(BDIFormatError, match="starts with the header") as raised:
+            read_bdi_table(content, SCHEMA)
+
+        assert raised.value.line == 1
 
     def test_crlf_line_endings_are_accepted(self):
         content = _file("ABC;-;-;-;-;-").replace(b"\n", b"\r\n")
@@ -193,6 +203,54 @@ class TestWithoutFooter:
     def test_header_only_fails(self):
         with pytest.raises(BDIFormatError, match="no data rows"):
             read_bdi_table(self._file(), self.SCHEMA_NO_FOOTER)
+
+
+class TestShortNoResult:
+    """The short empty-day file: header and "Nenhum resultado", nothing else."""
+
+    SHORT = (HEADER + "\nNenhum resultado").encode("utf-8-sig")
+
+    def test_is_an_empty_typed_frame(self):
+        df = read_bdi_table(self.SHORT, SCHEMA)
+
+        assert df.empty
+        assert df.dtypes.astype(str).tolist() == [
+            "string", "datetime64[us]", "Int64", "Int64", "Float64", "boolean",
+        ]
+
+    def test_is_accepted_when_the_schema_has_no_footer(self):
+        schema = ReportSchema(SCHEMA.report, SCHEMA.columns, footer=None)
+
+        assert read_bdi_table(self.SHORT, schema).empty
+
+    def test_edge_whitespace_and_final_newline_are_ignored(self):
+        content = ("\n" + HEADER + "\nNenhum resultado\n  ").encode("utf-8-sig")
+
+        assert read_bdi_table(content, SCHEMA).empty
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            HEADER + "\r\nNenhum resultado",
+            HEADER + "\nNenhum resultado\n" + TABLE_FOOTER,
+            "Glossário;https://example.com\n" + HEADER + "\nNenhum resultado",
+            HEADER + "\n\nNenhum resultado",
+            HEADER + "\nNenhum resultado\nABC;-;-;-;-;-",
+            "Símbolo;Data;Qtd;Dias;Preço;Ativo\nNenhum resultado",
+            "Nenhum resultado",
+        ],
+        ids=["crlf", "with-footer", "partial-preamble", "blank-line", "extra-row",
+             "other-header", "marker-only"],
+    )
+    def test_any_other_combination_fails(self, content):
+        with pytest.raises(BDIFormatError):
+            read_bdi_table(content.encode("utf-8-sig"), SCHEMA)
+
+    def test_schema_without_no_result_line_rejects_it(self):
+        schema = ReportSchema(SCHEMA.report, SCHEMA.columns, TABLE_FOOTER, no_result_line=None)
+
+        with pytest.raises(BDIFormatError):
+            read_bdi_table(self.SHORT, schema)
 
 
 class TestValues:

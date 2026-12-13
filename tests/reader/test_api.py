@@ -180,6 +180,21 @@ class TestReadBdiReportLayoutChecks:
         assert df.columns[0] == "report_date"
         assert set(df["report_date"]) == {pd.Timestamp("2026-11-27")}
 
+    def test_short_sunday_file_reads_as_an_empty_day(self, s3_bucket):
+        extract = (_BDI_FIXTURES / "InstrumentsDerivatives-2026-11-27-extract.csv").read_bytes()
+        sunday = (
+            _BDI_FIXTURES / "InstrumentsDerivatives-2026-11-22-no-result-short.csv"
+        ).read_bytes()
+        self._put(s3_bucket, date(2026, 11, 22), sunday)
+        self._put(s3_bucket, date(2026, 11, 27), extract)
+
+        df = api.read_bdi_report(
+            "InstrumentsDerivatives", dates=[date(2026, 11, 22), date(2026, 11, 27)]
+        )
+
+        assert len(df) == 13
+        assert set(df["report_date"]) == {pd.Timestamp("2026-11-27")}
+
     def test_day_failing_layout_checks_stops_the_read_with_its_date(self, s3_bucket, caplog):
         extract = (_BDI_FIXTURES / "InstrumentsDerivatives-2026-11-27-extract.csv").read_bytes()
         broken = extract.replace("Dias úteis".encode(), b"Dias uteis")

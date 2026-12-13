@@ -25,6 +25,7 @@ from b3_data_collector.bdi.parsers._consolidated_trades_derivatives import (
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "bdi"
 EXTRACT = FIXTURES / "ConsolidatedTradesDerivatives-2026-11-27-extract.csv"
 NO_RESULT = FIXTURES / "ConsolidatedTradesDerivatives-2026-11-20-no-result.csv"
+NO_RESULT_SHORT = FIXTURES / "ConsolidatedTradesDerivatives-2026-11-22-no-result-short.csv"
 
 _DTYPES = {
     ColumnKind.TEXT: "string",
@@ -71,6 +72,15 @@ class TestLayout:
 
 
 class TestNoResult:
+    def test_short_sunday_file_is_an_empty_frame_with_the_schema(self):
+        raw = NO_RESULT_SHORT.read_bytes()
+        assert raw.decode("utf-8-sig").split("\n")[1:] == ["Nenhum resultado"]
+
+        empty = read_consolidated_trades_derivatives(raw)
+
+        assert empty.empty
+        assert list(empty.columns) == [spec.name for spec in SCHEMA.columns]
+
     def test_holiday_file_is_an_empty_frame_with_the_schema(self):
         raw = NO_RESULT.read_bytes()
         assert raw.rstrip().endswith(b"Nenhum resultado")
