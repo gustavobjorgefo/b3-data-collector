@@ -4,10 +4,16 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 import requests
 
-from b3_data_collector.bdi._client import _BDI_EXPORT_URL, fetch_report_csv
+from b3_data_collector.bdi._client import (
+    _BDI_EXPORT_URL,
+    build_export_payload,
+    fetch_report_csv,
+)
 
 
 class TestFetchReportCsv:
@@ -93,3 +99,28 @@ class TestFetchReportCsv:
         assert sent_json["Name"] == "DailyAverageStocks"
         assert sent_json["Date"] == f"{sample_trade_date:%Y-%m-%d}"
         assert sent_json["FinalDate"] == f"{sample_trade_date:%Y-%m-%d}"
+
+    def test_final_date_requests_a_range(
+        self, requests_mock, sample_trade_date, sample_csv_bytes
+    ):
+        requests_mock.post(_BDI_EXPORT_URL, content=sample_csv_bytes)
+
+        fetch_report_csv(
+            api_name="DIover", trade_date=date(1987, 1, 1), final_date=date(1987, 12, 31)
+        )
+
+        sent_json = requests_mock.last_request.json()
+        assert (sent_json["Date"], sent_json["FinalDate"]) == ("1987-01-01", "1987-12-31")
+
+
+class TestBuildExportPayload:
+    def test_body_matches_the_api_contract(self):
+        payload = build_export_payload("DIover", date(1987, 1, 1), date(1987, 12, 31))
+
+        assert payload == {
+            "Name": "DIover",
+            "Date": "1987-01-01",
+            "FinalDate": "1987-12-31",
+            "ClientId": "",
+            "Filters": {},
+        }

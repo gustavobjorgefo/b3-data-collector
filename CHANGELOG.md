@@ -12,6 +12,29 @@ after publication gets a new patch version.
 
 ### Added
 
+- Yearly archive of BDI reports, starting with `DIover`:
+  `python -m b3_data_collector.bdi.run_yearly 1986-2025`. One request per calendar year
+  (`Date` 1 January, `FinalDate` 31 December, both inclusive); B3 answers with one row
+  per day and a `Data referência` column the daily file lacks. Stored apart from the
+  daily archive, under `b3/bdi/yearly/{section}/{api_name}/{api_name}-{YYYY}.csv`, with
+  a `.manifest.json` next to each file: request body, download time (UTC), SHA-256, size,
+  S3 version, layout, rows, first and last date, whether the year was closed, the
+  weekdays without a row, the previous version and any revised dates.
+- Content checks before any upload: UTF-8 with BOM, LF, one of the three known layouts
+  (no preamble, or the daily file's 6-line preamble with either of two glossary links;
+  which one B3 sends is not documented), exact header, 6 fields per row, dates in the
+  year, on weekdays and strictly increasing, plain numeric values or `-`, first and last
+  date near the year's bounds (the series starts on 1986-03-06; the current year runs
+  to today), and at least 90% of the weekdays covered. Rejected bytes are kept in
+  `data/bdi_yearly_rejected/`, never uploaded.
+- Version rules: a year already archived is skipped; `--new-version` writes new bytes
+  as a new S3 version of the same key, only when the bucket has versioning enabled and
+  only if no archived row changed or disappeared (`--allow-revisions` overrides, and
+  the manifest lists the revised dates).
+- `fetch_report_csv(..., final_date=...)`: keyword-only end of the requested range;
+  without it the request is still for one day. `build_export_payload` builds the request
+  body, so the manifest records exactly what was sent.
+
 - Parser for `DIover` (DI over, Renda Fixa): `operation_count` (`Int64`),
   `financial_volume`, `average_rate`, `daily_factor`, `selic_rate` (`Float64`), one row
   per file. `report_date` is the day the rate refers to (checked against the Central

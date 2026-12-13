@@ -78,6 +78,8 @@ B3 BDI export API  ->  fetch_report_csv()  ->  upload_csv()  ->  S3
                         (bdi/_client.py)       (bdi/_uploader.py)
 ```
 
+**BDI reports — yearly archive.** Some reports (DI over so far) can be requested for a whole calendar year in one call. That history is archived apart from the daily files, under `b3/bdi/yearly/{section}/{api_name}/{api_name}-{YYYY}.csv`, with a JSON manifest next to each file (source request, download time, SHA-256, S3 version, row count, first and last date). The bytes are checked before anything is uploaded — known layouts only, dates inside the year and on weekdays, first and last date, coverage — and a year already archived is never replaced: a new download becomes a new S3 version, and only if it adds rows. See `bdi/_yearly_archive.py`.
+
 **Tick-by-tick — collection.** A four-stage pipeline per feed (RV / DERIV). The raw ZIP is archived immutably as-is; the raw intermediate Parquet is disposable (reproducible from the ZIP at any time), never leaves local disk and is deleted as soon as the ticks Parquet is written; only the final, canonical ticks Parquet is archived to S3, alongside the ZIP:
 
 ```text
@@ -190,6 +192,19 @@ run_pipeline(dates=("2026-06-01", "2026-06-30"), feed=FeedType.RV)
 ```
 
 Or schedule the daily entrypoints (`bdi/run_daily.py`, `tick_by_tick/run_daily.py`) via cron or Windows Task Scheduler — see the docstrings in each file for exact scheduling recommendations.
+
+### Archiving whole years of a BDI report
+
+Run by hand, one request per year (DI over is the only report declared so far):
+
+```bash
+python -m b3_data_collector.bdi.run_yearly 1986-2025                   # closed years
+python -m b3_data_collector.bdi.run_yearly 2026                        # current year, so far
+python -m b3_data_collector.bdi.run_yearly 2026 --new-version          # download again; adds a version
+python -m b3_data_collector.bdi.run_yearly 2026 --new-version --allow-revisions
+```
+
+Years already archived are skipped without a download. With `--new-version`, identical bytes are skipped and new bytes become a new S3 version of the same key (the bucket must have versioning enabled); a download that changes or drops archived rows stops and prints the differences, unless `--allow-revisions` is given. A file B3 sends in an unknown layout is not uploaded: it is kept in `data/bdi_yearly_rejected/` and the year is reported as failed. The exit code is 1 when any year failed. Log: `logs/b3_bdi_yearly.log`.
 
 ### Rebuilding the ticks Parquet from the archive
 
