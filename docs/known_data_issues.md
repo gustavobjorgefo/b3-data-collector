@@ -10,6 +10,7 @@ for consumers that build their own coverage lists:
 | [`known_data_issues/bdi_no_result_weekdays.csv`](known_data_issues/bdi_no_result_weekdays.csv) | 1,427 | BDI files that say "Nenhum resultado" on a weekday that is not a national holiday |
 | [`known_data_issues/ticks_low_volume.csv`](known_data_issues/ticks_low_volume.csv) | 10 (+2 reference days) | Ticks files with fewer than a quarter of the feed's median trades |
 | [`known_data_issues/ticks_missing_days.csv`](known_data_issues/ticks_missing_days.csv) | 13 | Weekdays with no ticks file |
+| [`known_data_issues/di_over_yearly_calendar.csv`](known_data_issues/di_over_yearly_calendar.csv) | 67 | Dates where the DIover history (1986–1999) differs from the national calendar |
 
 **An empty BDI file means B3 answered "no result" when the file was collected. It does
 not prove that there was no trading session.** Check the B3 trading calendar.
@@ -129,6 +130,16 @@ given time, because the gaps are not at the end.
 RV: 2026-08-20, 08-24, 08-28, 09-14, 09-16, 09-18. DERIV: the same and 2026-08-11. They are
 days the collector did not run; B3 keeps tick files only for about 20 sessions, so they
 could not be downloaded later.
+
+## DIover history: calendar before 2000
+
+Added on 2026-12-13 with the yearly DIover archive. From 2000 to 2026 the history matches
+the national calendar exactly. Before 2000, 57 weekdays have no row without being a
+national holiday and 10 national holidays have a row; most are explained (holidays moved
+to Mondays by Lei 7.320/1985, Holy Thursday, Christmas Eve, bank holidays of the economic
+plans, elections) and 11 are not. These are not collection errors: the files are as B3
+serves them. Details and the table of causes in
+[`bdi/di_over_history.md`](bdi/di_over_history.md#calendar).
 
 ## How this was produced
 

@@ -31,6 +31,15 @@ after publication gets a new patch version.
   as a new S3 version of the same key, only when the bucket has versioning enabled and
   only if no archived row changed or disappeared (`--allow-revisions` overrides, and
   the manifest lists the revised dates).
+- `docs/bdi/di_over_history.md`: the DIover history archived on 2026-12-13 (1986-03-06 to
+  2026-12-11, 10,186 rows): the three layouts, the manifest, `0` as "not reported"
+  (operations and Selic until 1994-06-30, factor until 1997-12-30), `Média` not an annual
+  rate before 1998, the factor against `Média` and the Selic from 1998, the volume across
+  currencies and formats, the calendar, and reference day versus download day.
+- `docs/known_data_issues/di_over_yearly_calendar.csv`: the 67 dates, all before 2000,
+  where the DIover history differs from the national calendar, with the likely cause
+  (holidays moved to Mondays by Lei 7.320/1985, Holy Thursday, Christmas Eve, plan bank
+  holidays, elections; 11 not identified). From 2000 to 2026 the match is exact.
 - `fetch_report_csv(..., final_date=...)`: keyword-only end of the requested range;
   without it the request is still for one day. `build_export_payload` builds the request
   body, so the manifest records exactly what was sent.

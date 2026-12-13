@@ -78,7 +78,7 @@ B3 BDI export API  ->  fetch_report_csv()  ->  upload_csv()  ->  S3
                         (bdi/_client.py)       (bdi/_uploader.py)
 ```
 
-**BDI reports — yearly archive.** Some reports (DI over so far) can be requested for a whole calendar year in one call. That history is archived apart from the daily files, under `b3/bdi/yearly/{section}/{api_name}/{api_name}-{YYYY}.csv`, with a JSON manifest next to each file (source request, download time, SHA-256, S3 version, row count, first and last date). The bytes are checked before anything is uploaded — known layouts only, dates inside the year and on weekdays, first and last date, coverage — and a year already archived is never replaced: a new download becomes a new S3 version, and only if it adds rows. See `bdi/_yearly_archive.py`.
+**BDI reports — yearly archive.** Some reports (DI over so far) can be requested for a whole calendar year in one call. That history is archived apart from the daily files, under `b3/bdi/yearly/{section}/{api_name}/{api_name}-{YYYY}.csv`, with a JSON manifest next to each file (source request, download time, SHA-256, S3 version, row count, first and last date). The bytes are checked before anything is uploaded — known layouts only, dates inside the year and on weekdays, first and last date, coverage — and a year already archived is never replaced: a new download becomes a new S3 version, and only if it adds rows. See `bdi/_yearly_archive.py` and [`docs/bdi/di_over_history.md`](docs/bdi/di_over_history.md).
 
 **Tick-by-tick — collection.** A four-stage pipeline per feed (RV / DERIV). The raw ZIP is archived immutably as-is; the raw intermediate Parquet is disposable (reproducible from the ZIP at any time), never leaves local disk and is deleted as soon as the ticks Parquet is written; only the final, canonical ticks Parquet is archived to S3, alongside the ZIP:
 
@@ -284,6 +284,7 @@ The BDI catalog covers 60+ reports across fixed income, equities, options, and i
 - [`docs/known_data_issues.md`](docs/known_data_issues.md) — problems in the stored data (BDI "no result" files on weekdays, incomplete tick days), with one CSV row per report and date.
 - [`docs/bdi/consolidated_trades_derivatives.md`](docs/bdi/consolidated_trades_derivatives.md) — parsed contract of the derivatives consolidated trades, including the settlement price and the units per contract type.
 - [`docs/bdi/di_over.md`](docs/bdi/di_over.md) — parsed contract of the DI over: the day the rate refers to versus when it becomes known, the daily factor and its relation to the Selic and to the official DI.
+- [`docs/bdi/di_over_history.md`](docs/bdi/di_over_history.md) — the DI over history since 1986, archived one file per year: layouts, manifest, how the columns changed meaning over time, and the calendar before 2000.
 - [`docs/reports_catalog.md`](docs/reports_catalog.md) — simplified reference table (report name in Portuguese/English, section, API identifier).
 - [`docs/report_descriptions_en.md`](docs/report_descriptions_en.md) / [`docs/report_descriptions_pt.md`](docs/report_descriptions_pt.md) — a short description of what each report contains, in English and Portuguese.
 

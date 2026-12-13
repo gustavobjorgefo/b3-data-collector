@@ -19,8 +19,10 @@ References:
   Renda Fixa and its history covers 1986-03-06 onwards.
 
 **The BDI CSV is not exactly the glossary's file.** The glossary lists six columns, the
-first being *Data referência* (the day the operations took place); no archived file has
-it. The five other columns match, in order.
+first being *Data referência* (the day the operations took place); no daily file has
+it. The five other columns match, in order. The yearly export, a whole year in one
+request, does have it: see [`di_over_history.md`](di_over_history.md) for the history
+since 1986.
 
 ## Source file
 
