@@ -25,6 +25,7 @@ from b3_data_collector.bdi.parsers._instruments_equities import (
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "bdi"
 EXTRACT = FIXTURES / "InstrumentsEquities-2026-11-27-extract.csv"
 NO_RESULT = FIXTURES / "InstrumentsEquities-2026-11-20-no-result.csv"
+NO_RESULT_SHORT = FIXTURES / "InstrumentsEquities-2026-11-22-no-result-short.csv"
 
 _DTYPES = {
     ColumnKind.TEXT: "string",
@@ -53,6 +54,15 @@ class TestLayout:
     def test_reads_from_path_and_through_the_registry(self):
         assert len(read_instruments_equities(EXTRACT)) == 15
         assert len(read_bdi_report_file(EXTRACT.read_bytes(), "InstrumentsEquities")) == 15
+
+    def test_short_sunday_file_is_an_empty_frame_with_the_schema(self):
+        raw = NO_RESULT_SHORT.read_bytes()
+        assert raw.decode("utf-8-sig").split("\n")[1:] == ["Nenhum resultado"]
+
+        empty = read_instruments_equities(raw)
+
+        assert empty.empty
+        assert list(empty.columns) == [spec.name for spec in SCHEMA.columns]
 
     def test_holiday_file_is_an_empty_frame_with_the_schema(self):
         empty = read_instruments_equities(NO_RESULT.read_bytes())

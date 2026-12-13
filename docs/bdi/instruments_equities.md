@@ -79,6 +79,33 @@ Text is kept exactly as sent: B3 pads some fields internally (`PN      N2`,
 | 29 | `market_capitalisation` | Capital social | 51 MktCptlstn | integer | Share capital, as sent. |
 | 30 | `corporate_governance_level` | Nível de governança corporativa | 52 CorpGovnLvlNm | text | `NOVO MERCADO`, `NIVEL 2`, `NIVEL 1`, `MERCADO DE BALCÃO`, `BOVESPA MAIS`, `M2`. |
 
+## Empty days
+
+B3 marks a day without data with the line `Nenhum resultado`. Two layouts are accepted, and
+both parse to an empty DataFrame with every column and dtype; any other combination fails
+with `BDIFormatError`.
+
+| Layout | Whole file | Files | First – last date |
+|---|---|---:|---|
+| Full | `description\nGlossário;<url>\n\n<header>\nNenhum resultado\nInformamos que a tabela acima não será publicada…` | 46 | 2026-07-01 – 2026-11-28 |
+| Short | `<header>\nNenhum resultado` exactly (BOM and edge whitespace ignored; a `\r\n` in the middle, a footer, a partial preamble or any other line fails) | 13 | 2026-08-16 – 2026-11-29, all Sundays |
+
+Counts from the scan of all 147 archived files on 2026-12-13, which also found
+88 files with rows (2026-06-29 – 2026-12-11), no file that is only
+`Nenhum resultado` and zero `BDIFormatError`. The short layout comes from Sundays requested
+before the daily run stopped asking for weekends; 0.4.0 rejected it.
+
+**An empty file is not proof that there was no session.** It means B3 answered "no
+result" when the file was collected. 25 weekday files of this report (plus 2026-08-26,
+below) fall on
+weekdays that are not national holidays and were written to S3 on 2026-12-02/03, 30 to
+157 days after their date, by a manual recharge that stored B3's "no result" for dates it
+no longer served: 2026-07-01, 07-02, 07-03, 07-06, 07-07, 07-22, 07-27, 07-28, 07-29, 07-30, 08-03, 08-04, 08-05, 08-06, 08-07, 08-10, 08-11, 08-12, 08-13, 08-20, 08-24, 08-28, 09-14, 09-16, 09-18. For most of these dates the tick-by-tick archive has a normal
+day. See [`../known_data_issues.md`](../known_data_issues.md) and its CSV for every report.
+
+**2026-08-26, likely recharge, to confirm.** This report also has an empty file for 2026-08-26, written on 2026-12-03, while `InstrumentsDerivatives` and `ConsolidatedTradesDerivatives` have data for that day collected at the time and the RV ticks have a normal day (3,694,239 trades). Probably the ~16 MB file was not collected that day and the recharge stored the placeholder; listed apart until confirmed.
+
+
 ## Changes to this contract
 
 A change in B3's layout makes parsing fail; the schema and this document are then updated

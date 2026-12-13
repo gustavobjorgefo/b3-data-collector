@@ -8,6 +8,46 @@ the public API).
 Releases are git tags (`vX.Y.Z`). A published tag is never moved or recreated: a fix
 after publication gets a new patch version.
 
+## [0.4.1] - 2026-12-13
+
+### Fixed
+
+- BDI files in the short empty-day layout (the header and `Nenhum resultado`, nothing else)
+  raised `BDIFormatError` in 0.4.0; they now parse to an empty DataFrame with the report's
+  columns and dtypes. Accepted only when the whole file is exactly that; any other file
+  that opens on the header fails. Found by scanning every archived file of the three
+  parsed reports on 2026-12-13:
+
+  | Report | Files | With rows | Empty, full layout | Empty, short layout | Only `Nenhum resultado` | `BDIFormatError` |
+  |---|---:|---:|---:|---:|---:|---:|
+  | `InstrumentsDerivatives` | 149 | 91 | 45 | 13 | 0 | 0 |
+  | `InstrumentsEquities` | 147 | 88 | 46 | 13 | 0 | 0 |
+  | `ConsolidatedTradesDerivatives` | 149 | 91 | 45 | 13 | 0 | 0 |
+
+  The 39 short files are Sundays between 2026-08-16 and 2026-11-29, written before the
+  daily run stopped requesting weekends (0.3.0). The empty-day layouts are documented in
+  each `docs/bdi/` contract.
+
+### Known issues
+
+These are problems in the stored data, not in the code; details, evidence and one CSV
+row per report and date in [`docs/known_data_issues.md`](docs/known_data_issues.md).
+
+- **An empty BDI file does not prove there was no session.** 1,427 BDI files across 49
+  reports say "Nenhum resultado" on weekdays that are not national holidays:
+  - 1,218 in 45 reports were written on 2026-12-02/03, 30 to 157 days after their date,
+    by a manual recharge that stored B3's "no result" for dates B3 no longer served. For
+    the three parsed reports: 25 days each in `InstrumentsDerivatives` and
+    `ConsolidatedTradesDerivatives`, 26 in `InstrumentsEquities`;
+  - `InstrumentsEquities` 2026-08-26 is listed apart as likely recharge, to confirm;
+  - 208 in 28 reports were written by the daily run 0 to 23 days after their date, before
+    0.3.0 stopped archiving "Nenhum resultado".
+- **Ticks**: no file comes from an empty response, but 10 days have fewer than a quarter
+  of the feed's median trades, with gaps at the start or in the middle of the session (none
+  ends early), so no bar of those days is reliable: RV 2026-08-19, 08-25, 09-22, 09-29,
+  10-09, 10-27 (312 trades), 10-29 (4 trades), 11-05; DERIV 2026-09-29, 10-09. RV has no
+  file for 6 weekdays and DERIV for 7.
+
 ## [0.4.0] - 2026-12-07
 
 The instrument registry parsers are strict and the derivatives consolidated trades have a
