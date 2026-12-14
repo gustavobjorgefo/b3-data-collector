@@ -233,6 +233,17 @@ df = read_tick_by_tick(FeedType.RV, dates="2026-06-30")
 
 Dates with nothing archived in S3 yet (not collected, or a holiday/weekend) are logged as a warning and skipped, rather than raising — you get back whatever exists for the range requested. `read_bdi_report` adds a leading `report_date` column: the date requested (the one in the S3 key), as a time-zone-naive `datetime64[ns]`.
 
+The DI over history since 1986 (one archived file per calendar year) reads into the same columns and dtypes as `read_bdi_report("DIover", ...)`, so the two concatenate as they are:
+
+```python
+from b3_data_collector.reader import read_di_over_history, read_di_over_history_manifest
+
+history = read_di_over_history((1986, 2025))      # a year, a list, or an inclusive range
+manifest = read_di_over_history_manifest(1998)    # source, download time, SHA-256, S3 version
+```
+
+Each year's CSV is checked against the SHA-256 in its manifest. Before 1998 there is no daily factor and the rates are not % p.a.: see [`docs/bdi/di_over_history.md`](docs/bdi/di_over_history.md).
+
 To keep the raw files, for example in a local cache with a manifest, fetch one date at a time:
 
 ```python

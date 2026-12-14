@@ -18,6 +18,18 @@ fetch_tick_by_tick_file
     Write one date's ticks Parquet to a local path.
 read_tick_by_tick_metadata
     Read a ticks Parquet's footer provenance without downloading it.
+read_di_over_history
+    Read years of the DIover history (one archived file per calendar year
+    since 1986) with the columns and dtypes of ``read_bdi_report("DIover")``.
+fetch_di_over_history_file
+    Write one year's DIover history CSV, unparsed, to a local path.
+read_di_over_history_manifest
+    Read one year's provenance (``DIOverHistoryManifest``).
+DIOverHistoryManifest
+    Typed manifest of an archived year: source, download time, SHA-256,
+    S3 version, rows, first and last date.
+ManifestFormatError
+    Raised when a manifest is not one this version understands.
 FetchedFile
     What a ``fetch_*_file`` call wrote: path, S3 key and version, SHA-256
     and size.
@@ -46,24 +58,32 @@ from __future__ import annotations
 
 from ..bdi.parsers import BDIFormatError
 from ..tick_by_tick._contract import TicksProvenance
-from ._errors import S3ObjectChangedError
-from ._models import FetchedFile
+from ._errors import ManifestFormatError, S3ObjectChangedError
+from ._models import DIOverHistoryManifest, FetchedFile
 from .api import (
     fetch_bdi_report_file,
+    fetch_di_over_history_file,
     fetch_tick_by_tick_file,
     read_bdi_report,
+    read_di_over_history,
+    read_di_over_history_manifest,
     read_tick_by_tick,
     read_tick_by_tick_metadata,
 )
 
 __all__: list[str] = [
     "BDIFormatError",
+    "DIOverHistoryManifest",
     "FetchedFile",
+    "ManifestFormatError",
     "S3ObjectChangedError",
     "TicksProvenance",
     "fetch_bdi_report_file",
+    "fetch_di_over_history_file",
     "fetch_tick_by_tick_file",
     "read_bdi_report",
+    "read_di_over_history",
+    "read_di_over_history_manifest",
     "read_tick_by_tick",
     "read_tick_by_tick_metadata",
 ]

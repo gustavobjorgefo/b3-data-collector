@@ -31,10 +31,21 @@ exists but fails its parser's layout checks is different: it raises
 ``fetch_*_file`` and ``read_tick_by_tick_metadata`` raise
 ``FileNotFoundError`` instead, and only for a missing object: credential,
 permission and network errors propagate unchanged.
+
+DIover history
+--------------
+``read_di_over_history`` reads the yearly DIover archive (one file per
+calendar year since 1986) into the same columns and dtypes as
+``read_bdi_report("DIover", ...)``, so the two concatenate as they are.
+Years, not dates: a single year, a list, or an inclusive ``(first, last)``
+range. Each year's CSV is checked against its manifest's SHA-256.
+``fetch_di_over_history_file`` and ``read_di_over_history_manifest`` give
+the raw file and its typed provenance. See ``docs/bdi/di_over_history.md``.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
 import logging
 from datetime import date
@@ -44,22 +55,28 @@ from typing import Final
 import pandas as pd
 
 from ..bdi.parsers import BDIFormatError, read_bdi_report_file
+from ..bdi.parsers._di_over_history import read_di_over_history_file
 from ..common import parse_date, resolve_dates
 from ..tick_by_tick import FeedType
 from ..tick_by_tick._contract import ContractViolationError, TicksProvenance
 from ._client import (
     bdi_report_key,
+    di_over_history_key,
     download_to_file,
     fetch_bdi_report_bytes,
+    fetch_di_over_history_bytes,
+    fetch_di_over_history_manifest,
     fetch_tick_by_tick_bytes,
     fetch_tick_by_tick_schema,
     tick_by_tick_key,
 )
-from ._models import FetchedFile
+from ._errors import S3ObjectChangedError
+from ._models import DIOverHistoryManifest, FetchedFile
 
 logger = logging.getLogger(__name__)
 
 DateInput = str | date | list[str | date] | tuple[str | date, str | date]
+YearInput = int | list[int] | tuple[int, int]
 
 REPORT_DATE_COLUMN: Final[str] = "report_date"
 
@@ -285,3 +302,138 @@ def read_tick_by_tick_metadata(feed: FeedType, trade_date: str | date) -> TicksP
             f"[{feed.config.label}] Ticks Parquet for {parsed_date} has no valid "
             f"provenance in its footer ({exc}). Rebuild it with the backfill."
         ) from exc
+
+
+# --- DIover history ---
+
+def read_di_over_history(years: YearInput) -> pd.DataFrame:
+    """
+    Read one or more archived years of the DIover history.
+
+    Parameters
+    ----------
+    years : int | list[int] | tuple[int, int]
+        A year (``1998``), a list of years (``[1998, 2025]``) or an
+        inclusive range (``(1986, 2025)``).
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per day, in date order: ``report_date``
+        (``datetime64[ns]``, the day the DI refers to), then the columns and
+        dtypes of ``read_bdi_report("DIover", ...)``. ``<NA>`` where B3
+        wrote ``-``, and where it wrote ``0`` for "not reported"
+        (operations and Selic up to 1994-06-30, factor up to 1997-12-30).
+        Values are as published: rates before 1998 are not % p.a. Empty if
+        none of the years is archived.
+
+    Raises
+    ------
+    ValueError
+        If ``years`` is not a year, a list of years or a ``(first, last)``
+        pair with ``first <= last``.
+    S3ObjectChangedError
+        If a year's CSV does not match the SHA-256 of its manifest, as when
+        a new version is written during the read; read again.
+    ManifestFormatError
+        If a manifest is not one this version understands.
+    BDIFormatError
+        If a year's file does not match the yearly layout; the read stops.
+    """
+    frames: list[pd.DataFrame] = []
+
+    for year in _resolve_years(years):
+        try:
+            manifest = fetch_di_over_history_manifest(year)
+            content = fetch_di_over_history_bytes(year)
+        except FileNotFoundError:
+            logger.warning("No DIover history in S3 for %d — skipping.", year)
+            continue
+
+        # Manifest first, then the CSV: a version written in between leaves
+        # them out of step, which the hash shows.
+        sha256 = hashlib.sha256(content).hexdigest()
+        if sha256 != manifest.sha256:
+            raise S3ObjectChangedError(
+                f"DIover {year}: the CSV read ({sha256[:12]}) is not the one its manifest "
+                f"describes ({manifest.sha256[:12]}); it changed during the read, read again"
+            )
+        frames.append(read_di_over_history_file(content, year))
+
+    if not frames:
+        return pd.DataFrame()
+
+    return pd.concat(frames, ignore_index=True)
+
+
+def fetch_di_over_history_file(year: int, dest: str | Path) -> FetchedFile:
+    """
+    Download one archived year of the DIover history to ``dest``, unparsed.
+
+    Always downloads, replacing ``dest`` atomically if it exists.
+
+    Parameters
+    ----------
+    year : int
+        Calendar year.
+    dest : str | Path
+        Full path of the local file to write. Missing parent directories
+        are created.
+
+    Returns
+    -------
+    FetchedFile
+        Path written, S3 key and version, SHA-256 and size of the bytes.
+        Compare ``sha256`` with ``read_di_over_history_manifest(year)``.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the year is not archived.
+    botocore.exceptions.ClientError
+        For any other S3 error (credentials, permissions, ...).
+    """
+    return download_to_file(di_over_history_key(year), Path(dest))
+
+
+def read_di_over_history_manifest(year: int) -> DIOverHistoryManifest:
+    """
+    Read the provenance of one archived year of the DIover history.
+
+    Parameters
+    ----------
+    year : int
+        Calendar year.
+
+    Returns
+    -------
+    DIOverHistoryManifest
+        Year, S3 key, source URL, download time, SHA-256, size, S3 version,
+        layout, rows, first and last date, and whether the year was closed.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the year has no manifest in S3.
+    ManifestFormatError
+        If the manifest is of another version, report or year.
+    """
+    return fetch_di_over_history_manifest(year)
+
+
+def _resolve_years(years: YearInput) -> list[int]:
+    if isinstance(years, bool):
+        raise ValueError(f"not a year: {years!r}")
+    if isinstance(years, int):
+        return [years]
+    if isinstance(years, tuple):
+        if len(years) != 2 or not all(_is_year(year) for year in years) or years[0] > years[1]:
+            raise ValueError(f"expected an inclusive (first, last) range of years, got {years!r}")
+        return list(range(years[0], years[1] + 1))
+    if isinstance(years, list) and years and all(_is_year(year) for year in years):
+        return sorted(set(years))
+    raise ValueError(f"expected a year, a list of years or a (first, last) range, got {years!r}")
+
+
+def _is_year(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)

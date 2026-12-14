@@ -21,3 +21,13 @@ class S3ObjectChangedError(RuntimeError):
     repeated. The reader does not retry on its own: that is the caller's
     decision.
     """
+
+
+class ManifestFormatError(ValueError):
+    """
+    A yearly manifest is not one this reader understands.
+
+    Raised for an unknown ``manifest_version``, a manifest of another
+    report or year than the one requested, or a missing or mistyped field.
+    The archive is not touched; the reader needs an update.
+    """

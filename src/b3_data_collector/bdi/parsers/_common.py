@@ -242,13 +242,19 @@ class ReportSchema:
         Most data rows a valid file may hold, or ``None`` for no limit.
         A file with more fails. Zero rows is still accepted only through
         the no-result layouts.
+    preamble_required : bool
+        Whether a file with data must have B3's description before the
+        header (default ``True``, true of every daily export). The yearly
+        DIover export sometimes opens on the header, so its schema sets
+        ``False``.
     """
 
     report         : str
     columns        : tuple[ColumnSpec, ...]
     footer         : str | None
     no_result_line : str | None = NO_RESULT_LINE
-    max_rows       : int | None = None
+    max_rows          : int | None = None
+    preamble_required : bool = True
 
     @property
     def header_line(self) -> str:
@@ -304,9 +310,10 @@ def read_bdi_table(source: str | Path | bytes, schema: ReportSchema) -> pd.DataF
 
     lines = [line.removesuffix("\r") for line in text.split("\n")]
     header_index = _find_header(lines, schema)
-    if header_index == 0:
-        # Every B3 export with data starts with a description; a file that
-        # opens on the header is only valid as the exact short no-result file.
+    if header_index == 0 and schema.preamble_required:
+        # Every daily B3 export with data starts with a description; a file
+        # that opens on the header is only valid as the exact short
+        # no-result file.
         raise BDIFormatError(
             schema.report,
             "file starts with the header but is not the short no-result file "
