@@ -9,8 +9,9 @@ files add or do differently.
 - Collected by hand with `python -m b3_data_collector.bdi.run_yearly` (see the README).
   Content checks, keys, manifest and version rules: `bdi/_yearly_content.py` and
   `bdi/_yearly_archive.py`.
-- No parser yet: reading these files into a DataFrame is a later stage. Until then, read
-  the bytes and the manifest directly (layouts below).
+- Read with `read_di_over_history(years)`; the raw file and its provenance with
+  `fetch_di_over_history_file(year, dest)` and `read_di_over_history_manifest(year)`
+  (see *Reading*). Parser: `bdi/parsers/_di_over_history.py`.
 - Divergences from the national calendar, one row per date:
   [`../known_data_issues/di_over_yearly_calendar.csv`](../known_data_issues/di_over_yearly_calendar.csv).
 
@@ -134,6 +135,57 @@ version, rows, first and last date).
 | 2025 | 252 | 2025-01-02 | 2025-12-31 | preamble-glossary-page | 12,220 | `c82a3fd2b69c` |
 | 2026 | 236 | 2026-01-02 | 2026-12-11 | preamble-glossary-pdf | 10,760 | `7ea612106560` |
 
+## Reading
+
+```python
+from b3_data_collector.reader import (
+    read_di_over_history, fetch_di_over_history_file, read_di_over_history_manifest,
+)
+
+history = read_di_over_history((1986, 2025))       # a year, a list, or an inclusive range
+manifest = read_di_over_history_manifest(1998)     # DIOverHistoryManifest
+fetched = fetch_di_over_history_file(1998, "cache/DIover-1998.csv")
+assert fetched.sha256 == manifest.sha256
+```
+
+**Same frame as the daily report.** `read_di_over_history` returns `report_date`
+(`datetime64[ns]`, from `Data referência`) and the five columns of
+`read_bdi_report("DIover", ...)` with the same names, order and dtypes — the parser reuses
+the daily schema's column declarations — so the two concatenate without conversion. A test
+compares both readers' output and the values of the days they share; a change in either
+parser that breaks the concatenation fails there first.
+
+**What the parser checks**, on top of the strict layout of `read_bdi_table` (any of the
+three starts of file, exact header, six fields per row, values that convert):
+
+- at least one data row; `Nenhum resultado` is an error, not an empty year;
+- every date unique, strictly increasing and inside the year requested: a 1995 row in the
+  1994 file raises `BDIFormatError`.
+
+**`0` as "not reported"**, only up to the last day B3 used it that way (constants in the
+parser, measured on the whole history):
+
+| Column | `0` becomes `<NA>` up to | A `0` after that day |
+|---|---|---|
+| `operation_count` | 1994-06-30 (`OPERATIONS_NOT_REPORTED_UNTIL`) | stays `0`: a day with no operation is possible (1 to 21 a day in 2026) |
+| `selic_rate` | 1994-06-30 (`SELIC_NOT_REPORTED_UNTIL`) | `BDIFormatError`: corrupted data |
+| `daily_factor` | 1997-12-30 (`FACTOR_NOT_REPORTED_UNTIL`) | `BDIFormatError`: corrupted data |
+
+`-` becomes `<NA>` as in the daily parser (4 volumes in December 2025). **No value is
+converted**: rates before 1998 come out as published (see *Values over time*).
+
+**Integrity.** For each year the reader takes the manifest, then the CSV, and compares the
+CSV's SHA-256 with the manifest's. A mismatch — a new version written during the read —
+raises `S3ObjectChangedError`; read again. A year not archived is skipped with a warning,
+as `read_bdi_report` does with dates. Reading needs only `s3:GetObject`: the current object
+is read, never a given `version_id`; to reproduce a read, keep the file
+(`fetch_di_over_history_file`) and its `sha256` and `version_id`.
+
+**`DIOverHistoryManifest`** (frozen): `year`, `s3_key`, `source_url`, `downloaded_at`
+(UTC, timezone-aware), `sha256`, `size_bytes`, `version_id`, `layout`, `rows`,
+`first_date`, `last_date`, `year_closed`. A manifest of another `manifest_version`,
+report or year, or with a missing or mistyped field, raises `ManifestFormatError`.
+
 ## Values over time
 
 The columns keep the same names over 40 years, but not the same meaning. Everything below
@@ -143,9 +195,20 @@ was measured on the 41 archived files; nothing was converted.
 |---|---|---|---|
 | `Número de operações` | 1994-06-30: `0` on every row | 1994-07-04 | **`0` means "not reported"**, not zero operations: the same rows have volume. From 1994-07-04: 1,105 operations that day, 203 to 1,299 a day until 1997, then falling to 1–21 a day in 2026. |
 | `Taxa selic` | 1994-06-30: `0` on every row | 1994-07-04 | `0` means "not reported". From 1994-07-04 to 1997-12-30 in the same convention as `Média` of that period (see below), not % p.a. |
-| `Fator diário` | 1997-12-30: `0` on every row | 1998-01-02 | `0` means "not reported". **Before 1998 there is no factor in the file.** |
+| `Fator diário` | 1997-12-30: `0` on every row | 1998-01-02 | `0` means "not reported". **Before 1998 there is no factor in the file.** Deriving one from `Média` or `Taxa selic` would need a convention for those years that nobody has confirmed; that is the consumer's decision, not this package's. |
 | `Média` | 1997-12-30 | 1998-01-02 | **Not % p.a. before 1998** (see below). % p.a., 252 business days, from 1998-01-02. |
 | `Volume financeiro` | — | — | Nominal, in the currency of each period, no unit stated (see below). |
+
+**Unit and convention by period** (parsed names; "inferred" means read from the numbers,
+not confirmed with B3):
+
+| Column | 1986-03-06 to 1994-06-30 | 1994-07-04 to 1997-12-30 | from 1998-01-02 |
+|---|---|---|---|
+| `operation_count` | not reported (`<NA>`) | operations in the day | operations in the day |
+| `financial_volume` | nominal, cruzado to cruzeiro real, unit not stated | nominal, real, unit not stated | nominal, real, unit not stated |
+| `average_rate` | % per period, not % p.a.; inferred monthly *over* (daily rate × 30); Fridays about ⅓ of other days in 1986–1988 | % per period, not % p.a.; inferred monthly *over* | % p.a., 252 business days |
+| `daily_factor` | not reported (`<NA>`) | not reported (`<NA>`) | DI daily factor, 8 decimals |
+| `selic_rate` | not reported (`<NA>`) | same convention as `average_rate` of the period, not % p.a. | % p.a., 252 business days |
 
 The only `-` in the history are 4 values of `Volume financeiro`, 2025-12-08 to 2025-12-11,
 the days around the CETIP migration. No other column has a missing value; the old ones are
@@ -235,9 +298,25 @@ not as availability times.
 The daily archive (`b3/bdi/reports/renda_fixa/DIover/`) starts on 2026-06-29; the yearly
 file of 2026 covers 2026-01-02 to 2026-12-11, so the two overlap from 2026-06-29. The
 yearly row of a day carries the same five fields, as text, as the single row of the daily
-file of that day (checked on the daily fixtures, e.g. 2026-11-27); the full day-by-day
-comparison is a later stage. Use the yearly files for the history before 2026-06-29 and
-the daily files after; where both exist they should agree.
+file of that day: `Data referência` D in the yearly file and `report_date` D of the daily
+archive mean the same day.
+
+**Day-by-day check, 2026-12-14** (yearly 2026 file downloaded 2026-12-13, against every
+daily file archived from 2026-06-29, both through the package readers):
+
+| | Days |
+|---|---:|
+| Yearly rows from 2026-06-29 (to 2026-12-11) | 116 |
+| Daily files with a row (2026-06-29 to 2026-12-11) | 116 |
+| In both | 116 |
+| Only in the yearly file / only in the daily archive | 0 / 0 |
+| Differing on `operation_count`, `financial_volume`, `average_rate`, `daily_factor`, `selic_rate` | 0, 0, 0, 0, 0 |
+
+Every day agrees on all five values, `daily_factor` included, also on the three days where
+`average_rate` is above `selic_rate` (2026-10-09, 10-20, 11-19). The tests keep one case of
+it on three daily fixtures (2026-07-09, a São Paulo holiday with a row; 2026-11-19;
+2026-11-27). Use the yearly files for the history before 2026-06-29 and the daily files
+after; where both exist they agree.
 
 ## How this was produced
 

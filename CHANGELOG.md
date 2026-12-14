@@ -31,6 +31,24 @@ after publication gets a new patch version.
   as a new S3 version of the same key, only when the bucket has versioning enabled and
   only if no archived row changed or disappeared (`--allow-revisions` overrides, and
   the manifest lists the revised dates).
+- Reader for the DIover history: `read_di_over_history(years)` (a year, a list or an
+  inclusive range) returns `report_date` (`datetime64[ns]`) and the five columns of
+  `read_bdi_report("DIover", ...)` with the same names, order and dtypes, so the two
+  concatenate as they are (checked on 2026-12-14: the 116 days from 2026-06-29 in both
+  sources agree on all five values); each year's CSV is checked against its manifest's SHA-256
+  (`S3ObjectChangedError` on a mismatch); a year not archived is skipped with a warning.
+  `fetch_di_over_history_file(year, dest)` returns a `FetchedFile`;
+  `read_di_over_history_manifest(year)` returns a frozen `DIOverHistoryManifest`;
+  `ManifestFormatError` for a manifest of another version, report or year.
+- Parser `bdi/parsers/_di_over_history.read_di_over_history_file(source, year)`, outside
+  the `api_name` registry: dates unique, increasing and inside the year; `0` becomes
+  `<NA>` where B3 used it for "not reported" — `operation_count` and `selic_rate` up to
+  1994-06-30, `daily_factor` up to 1997-12-30 (named constants); a later `0` Selic or
+  factor raises `BDIFormatError`, a later `0` operation count stays `0`. No value is
+  converted.
+- `ReportSchema.preamble_required` (default `True`, unchanged behaviour for every daily
+  parser): `False` lets a file with data open on the header, as some yearly DIover files
+  do.
 - `docs/bdi/di_over_history.md`: the DIover history archived on 2026-12-13 (1986-03-06 to
   2026-12-11, 10,186 rows): the three layouts, the manifest, `0` as "not reported"
   (operations and Selic until 1994-06-30, factor until 1997-12-30), `Média` not an annual

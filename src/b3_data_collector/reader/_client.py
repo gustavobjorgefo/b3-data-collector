@@ -31,11 +31,12 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 import tempfile
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
-from typing import Final
+from typing import Final, TypeVar
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -44,16 +45,23 @@ from botocore.exceptions import ClientError
 
 from ..bdi._catalog import CATALOG_BY_NAME
 from ..bdi._uploader import _build_s3_key
+from ..bdi._yearly_archive import (
+    MANIFEST_SCHEMA_VERSION,
+    build_manifest_key,
+    build_yearly_key,
+)
+from ..bdi._yearly_content import DI_OVER_YEARLY
 from ..common import build_s3_client, download_bytes_from_s3
 from ..config import settings
 from ..tick_by_tick import FeedType
 from ..tick_by_tick._partitioner import _build_s3_key_ticks
-from ._errors import S3ObjectChangedError
-from ._models import FetchedFile
+from ._errors import ManifestFormatError, S3ObjectChangedError
+from ._models import DIOverHistoryManifest, FetchedFile
 
 _MISSING_OBJECT_CODES : Final[frozenset[str]] = frozenset({"404", "NoSuchKey"})
 _PRECONDITION_FAILED  : Final[str] = "PreconditionFailed"
 _DOWNLOAD_CHUNK_BYTES : Final[int] = 1024 * 1024
+_T = TypeVar("_T")
 
 # A Parquet file ends with a 4-byte little-endian footer length followed by
 # the 4-byte magic "PAR1".
@@ -296,7 +304,140 @@ def fetch_tick_by_tick_schema(feed: FeedType, trade_date: date) -> pa.Schema:
     return pq.read_schema(io.BytesIO(_PARQUET_MAGIC + tail))
 
 
+# --- DIover history (one file per calendar year) ---
+
+def di_over_history_key(year: int) -> str:
+    """
+    Return the S3 key of a yearly DIover CSV.
+
+    Parameters
+    ----------
+    year : int
+        Calendar year.
+
+    Returns
+    -------
+    str
+        ``b3/bdi/yearly/renda_fixa/DIover/DIover-{YYYY}.csv``, built by the
+        collector's own key function.
+    """
+    return build_yearly_key(DI_OVER_YEARLY, year)
+
+
+def fetch_di_over_history_bytes(year: int) -> bytes:
+    """
+    Download one yearly DIover CSV from S3.
+
+    Parameters
+    ----------
+    year : int
+        Calendar year.
+
+    Returns
+    -------
+    bytes
+        Raw CSV bytes, exactly as archived.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the year is not archived.
+    """
+    return download_bytes_from_s3(bucket=settings.AWS_S3_BUCKET_B3, key=di_over_history_key(year))
+
+
+def fetch_di_over_history_manifest(year: int) -> DIOverHistoryManifest:
+    """
+    Download and read the manifest of one yearly DIover CSV.
+
+    Parameters
+    ----------
+    year : int
+        Calendar year.
+
+    Returns
+    -------
+    DIOverHistoryManifest
+
+    Raises
+    ------
+    FileNotFoundError
+        If the year has no manifest in S3.
+    ManifestFormatError
+        If the manifest is of another version, report or year, or lacks a
+        field.
+    """
+    key = build_manifest_key(DI_OVER_YEARLY, year)
+    raw = download_bytes_from_s3(bucket=settings.AWS_S3_BUCKET_B3, key=key)
+    return parse_di_over_history_manifest(raw, year)
+
+
+def parse_di_over_history_manifest(raw: bytes, year: int) -> DIOverHistoryManifest:
+    """
+    Read the JSON of a yearly DIover manifest into its typed form.
+
+    Parameters
+    ----------
+    raw : bytes
+        Manifest bytes, as written by the collector.
+    year : int
+        Year the caller asked for; the manifest must be of that year.
+
+    Returns
+    -------
+    DIOverHistoryManifest
+
+    Raises
+    ------
+    ManifestFormatError
+        If the JSON is invalid, of another ``manifest_version``, report or
+        year, or a field is missing or of the wrong type.
+    """
+    try:
+        document = json.loads(raw)
+        version = document["manifest_version"]
+        if version != MANIFEST_SCHEMA_VERSION:
+            raise ManifestFormatError(
+                f"manifest_version {version!r} not supported (expected "
+                f"{MANIFEST_SCHEMA_VERSION}); update b3-data-collector"
+            )
+        if (document["report"], document["year"]) != (DI_OVER_YEARLY.api_name, year):
+            raise ManifestFormatError(
+                f"manifest is of {document['report']} {document['year']}, "
+                f"expected {DI_OVER_YEARLY.api_name} {year}"
+            )
+        file, content = document["file"], document["content"]
+        manifest = DIOverHistoryManifest(
+            year          = year,
+            s3_key        = _typed(file["key"], str),
+            source_url    = _typed(document["source"]["url"], str),
+            downloaded_at = datetime.fromisoformat(
+                _typed(document["downloaded_at"], str).replace("Z", "+00:00")
+            ),
+            sha256        = _typed(file["sha256"], str),
+            size_bytes    = _typed(file["size_bytes"], int),
+            version_id    = file["version_id"] and _typed(file["version_id"], str),
+            layout        = _typed(file["layout"], str),
+            rows          = _typed(content["rows"], int),
+            first_date    = date.fromisoformat(_typed(content["first_date"], str)),
+            last_date     = date.fromisoformat(_typed(content["last_date"], str)),
+            year_closed   = _typed(content["year_closed"], bool),
+        )
+    except ManifestFormatError:
+        raise
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ManifestFormatError(f"invalid manifest for DIover {year}: {exc!r}") from exc
+    return manifest
+
+
 # --- Helpers ---
+
+def _typed(value: object, expected: type[_T]) -> _T:
+    # bool is an int subclass; a count must not be accepted as True/False or vice versa.
+    if not isinstance(value, expected) or (expected is int and isinstance(value, bool)):
+        raise TypeError(f"expected {expected.__name__}, got {value!r}")
+    return value
+
 
 def _get_object(client: BaseClient, key: str, **options: str) -> dict:
     bucket = settings.AWS_S3_BUCKET_B3
