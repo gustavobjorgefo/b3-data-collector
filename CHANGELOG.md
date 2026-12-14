@@ -10,6 +10,23 @@ after publication gets a new patch version.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
+DI over: the daily report gets a parser, and its whole history since 1986 is archived one
+file per calendar year and read into the same frame, so the two concatenate as they are.
+The daily run archives the multi-section reports again (`INDEXES`, `PreviaQuadrimestral`).
+
+Scan of everything archived, with the code of this release, on 2026-12-14:
+
+| Source | Files | With rows | Empty days | Rows | Errors |
+|---|---:|---:|---:|---:|---:|
+| `DIover` (daily) | 148 | 116 | 32 | 116 | 0 |
+| `DIover` history (yearly) | 41 | 41 | — | 10,186 | 0 |
+| `ConsolidatedTradesDerivatives` | 149 | 91 | 58 | 709,014 | 0 |
+| `InstrumentsDerivatives` | 149 | 91 | 58 | 874,082 | 0 |
+| `InstrumentsEquities` | 147 | 88 | 59 | 8,829,520 | 0 |
+| `BTBLoanBalance` | 152 | 0 | 14 | 0 | 138 (see Known issues) |
+
 ### Fixed
 
 - The daily run stopped archiving multi-section reports on 2026-12-03 (PR #9).
@@ -73,7 +90,6 @@ after publication gets a new patch version.
 - `fetch_report_csv(..., final_date=...)`: keyword-only end of the requested range;
   without it the request is still for one day. `build_export_payload` builds the request
   body, so the manifest records exactly what was sent.
-
 - Parser for `DIover` (DI over, Renda Fixa): `operation_count` (`Int64`),
   `financial_volume`, `average_rate`, `daily_factor`, `selic_rate` (`Float64`), one row
   per file. `report_date` is the day the rate refers to (checked against the Central
@@ -85,6 +101,16 @@ after publication gets a new patch version.
 - `ReportSchema.max_rows`: the most data rows a valid file may hold (default `None`, no
   limit). `DIover` sets 1, so a file with more rows fails instead of labelling them all
   with the same `report_date`.
+
+### Known issues
+
+- **`BTBLoanBalance`: the parser fails on the archived files.** It predates the strict
+  `read_bdi_table` and was never migrated. Of the 152 archived files, 138 raise an error
+  (`ArrowInvalid` on thousands separators such as `1.130` in an integer column, or
+  `ValueError` when the full empty-day layout's `Nenhum resultado` is read as a date) and
+  the 14 short empty-day files parse to an empty frame, which is right. No file with data
+  was read without an error. The parser stays registered; it is not used by any consumer
+  and its migration is in the backlog, with no date.
 
 ## [0.4.1] - 2026-12-13
 
