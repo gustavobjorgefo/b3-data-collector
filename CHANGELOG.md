@@ -10,6 +10,18 @@ after publication gets a new patch version.
 
 ## [Unreleased]
 
+### Fixed
+
+- The daily run stopped archiving multi-section reports on 2026-12-03 (PR #9).
+  `INDEXES` and `PreviaQuadrimestral` always have at least one empty section, written as
+  `Nenhum resultado`, even on days with data; PR #9 treated any file with that line as
+  B3's "no result" placeholder and archived nothing. The last archived date of both is
+  2026-12-02. A file is now a placeholder only when it has the marker and no data row
+  (`bdi._client.is_no_result`: no two adjacent `;`-separated lines). Checked on every
+  archived file of `INDEXES` (141), `PreviaQuadrimestral` (142) and `DIover` (148): the
+  rule tells data from placeholders on all of them, and the single-section placeholders
+  (full, short, CRLF, with footer) are still not archived.
+
 ### Added
 
 - Yearly archive of BDI reports, starting with `DIover`:

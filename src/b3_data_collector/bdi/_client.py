@@ -26,8 +26,8 @@ then answers with a different layout (see ``_yearly_content``).
 from __future__ import annotations
 
 import logging
-import re
 from datetime import date
+from itertools import pairwise
 from typing import Final
 
 import requests
@@ -43,11 +43,13 @@ _BDI_EXPORT_URL: Final[str] = (
 _REQUEST_TIMEOUT   : Final[int] = 60   # seconds; some large reports are slow
 _MIN_CONTENT_BYTES : Final[int] = 10   # below this the response is empty/error
 
-# Line B3 writes in place of the data rows when a report has nothing for the
-# requested date (weekend, holiday, or not published yet). The rest of the
-# file (description, glossary link, header) is still sent, so the size check
-# above does not catch it.
-_NO_RESULT_LINE : Final[re.Pattern[bytes]] = re.compile(rb"^Nenhum resultado\r?$", re.MULTILINE)
+# Line B3 writes in place of the data rows when a report, or one section of
+# a multi-section report, has nothing for the requested date (weekend,
+# holiday, or not published yet). The rest of the file (description,
+# glossary link, header) is still sent, so the size check above does not
+# catch it.
+_NO_RESULT_LINE  : Final[str] = "Nenhum resultado"
+_FIELD_SEPARATOR : Final[str] = ";"
 
 
 # --- Public API ---
@@ -109,8 +111,8 @@ def fetch_report_csv(
     -------
     bytes | None
         Raw CSV content as bytes, or ``None`` if the report is unavailable
-        for the requested date: B3 returned 404, an empty body, or a file
-        whose data section is the "Nenhum resultado" line.
+        for the requested date: B3 returned 404, an empty body, or a
+        placeholder with no data row (see ``is_no_result``).
 
     Raises
     ------
@@ -146,7 +148,7 @@ def fetch_report_csv(
 
     # Not archived: an archived placeholder would make the pipeline skip this
     # date for good, even after B3 publishes the real report.
-    if _NO_RESULT_LINE.search(content):
+    if is_no_result(content):
         logger.warning(
             "Report '%s' has no result for %s.", api_name, trade_date
         )
@@ -156,3 +158,41 @@ def fetch_report_csv(
         "Report '%s' fetched for %s — %d bytes.", api_name, trade_date, len(content)
     )
     return content
+
+
+def is_no_result(content: bytes) -> bool:
+    """
+    Tell whether a BDI export is B3's "no result" placeholder.
+
+    A placeholder has at least one ``Nenhum resultado`` line and no data
+    row. A data row is a ``;``-separated line right below another one: a
+    header followed by its first row, or two rows. In a placeholder, every
+    header is followed by the marker, and the ``;`` lines of the preamble
+    (glossary and calculator links) are never adjacent.
+
+    Multi-section reports (``INDEXES``, ``PreviaQuadrimestral``) write the
+    marker in an empty section of a file that has data in the others; such
+    a file is not a placeholder. Single-section reports are placeholders
+    exactly as before: header, marker, optional footer, with or without the
+    preamble.
+
+    Parameters
+    ----------
+    content : bytes
+        Raw export, UTF-8 with or without BOM, LF or CRLF.
+
+    Returns
+    -------
+    bool
+        ``True`` if the file holds no data row at all.
+    """
+    lines = [
+        line.removesuffix("\r")
+        for line in content.decode("utf-8-sig", errors="replace").split("\n")
+    ]
+    if not any(line.strip() == _NO_RESULT_LINE for line in lines):
+        return False
+    return not any(
+        _FIELD_SEPARATOR in line and _FIELD_SEPARATOR in next_line
+        for line, next_line in pairwise(lines)
+    )
