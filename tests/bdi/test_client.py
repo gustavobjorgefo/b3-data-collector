@@ -13,6 +13,7 @@ from b3_data_collector.bdi._client import (
     _BDI_EXPORT_URL,
     build_export_payload,
     fetch_report_csv,
+    is_no_result,
 )
 
 
@@ -75,6 +76,32 @@ class TestFetchReportCsv:
 
         assert result == content
 
+    @pytest.mark.parametrize(
+        "content",
+        [
+            # INDEXES: every section has data except one (IBOVESPA BR+ on every day).
+            "\ufeffMostra a trajetória dos índices. \n\nIBOVESPA\n\nComportamento no Dia\n\n"
+            "IBOVESPA;Pontos\nAbertura;176.813\nFechamento;176.573\n\n"
+            "IBOVESPA BR+\n\nComportamento no Dia\n\nNenhum resultado",
+            # PreviaQuadrimestral: a portfolio with rows, the next one empty.
+            "\ufeffDistribuição das ações.\n\nIBOVESPA\n\n"
+            "Código IF;Ação;Tipo;Quantidade teórica;Participação (%)\n"
+            "ALOS3;ALLOS;ON;476.976.044;0,469\n\n"
+            "IGCX\n\nCódigo IF;Ação;Tipo;Quantidade teórica;Participação (%)\n"
+            "Nenhum resultado",
+        ],
+        ids=["indexes", "previa"],
+    )
+    def test_multi_section_file_with_an_empty_section_is_kept(
+        self, requests_mock, sample_trade_date, content
+    ):
+        raw = content.encode("utf-8")
+        requests_mock.post(_BDI_EXPORT_URL, content=raw)
+
+        result = fetch_report_csv(api_name="INDEXES", trade_date=sample_trade_date)
+
+        assert result == raw
+
     def test_server_error_raises_http_error(self, requests_mock, sample_trade_date):
         requests_mock.post(_BDI_EXPORT_URL, status_code=500)
 
@@ -124,3 +151,43 @@ class TestBuildExportPayload:
             "ClientId": "",
             "Filters": {},
         }
+
+
+class TestIsNoResult:
+    """Placeholder detection, on the real shape of each layout."""
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            # Single table, full layout with footer (instrument registries).
+            "\ufeffDescrição.\nGlossário;https://x\n\nA;B\nNenhum resultado\nInformamos que…",
+            # Short layout (Sundays 2026-08-16 to 11-29): header and marker only.
+            "\ufeffA;B\nNenhum resultado",
+            # DIover preamble: two ';' lines, never adjacent.
+            "\ufeffO DI Over…\nGlossário;https://x\nAcesse a calculadora do DI em \n"
+            "Calculadora de Renda Fixa;https://y\nEsta tabela…\n\nA;B\nNenhum resultado",
+            # INDEXES empty day: no ';' at all.
+            "\ufeffMostra a trajetória. \n\nIBOVESPA\n\nComportamento no Dia\n\n"
+            "Nenhum resultado\n\nComportamento das Ações\n\nNenhum resultado",
+            # PreviaQuadrimestral empty day: every header followed by the marker.
+            "\ufeffDistribuição.\n\nIBOVESPA\n\nCódigo IF;Ação\nNenhum resultado\n\n"
+            "IGCX\n\nCódigo IF;Ação\nNenhum resultado",
+            "A;B\r\nNenhum resultado\r\n",
+        ],
+        ids=["registry", "short", "di-over", "indexes", "previa", "crlf"],
+    )
+    def test_placeholders(self, content):
+        assert is_no_result(content.encode("utf-8"))
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "\ufeffDescrição.\nGlossário;https://x\n\nA;B\n1;2",
+            "A;B\nABC;Nenhum resultado\n",
+            "\ufeffDescrição.\n\nIBOVESPA;Pontos\nAbertura;1\n\nX\n\nNenhum resultado",
+            "A;B\r\n1;2\r\n\r\nC;D\r\nNenhum resultado\r\n",
+        ],
+        ids=["table-with-rows", "marker-inside-a-row", "one-section-with-data", "crlf-sections"],
+    )
+    def test_files_with_a_data_row(self, content):
+        assert not is_no_result(content.encode("utf-8"))
