@@ -10,6 +10,43 @@ after publication gets a new patch version.
 
 ## [Unreleased]
 
+### Added
+
+- Parser for `INDEXES` (Evolução dos índices, Renda Variável): one row per index and day,
+  key `index_name`, with `index_label`, the points of the day, constituent counts, low and
+  high of the year (points and the `DD MMM` day, without year) and eight closing
+  variations in percentage points. **The points are rounded by B3 to whole numbers: not a
+  source for returns or for an official index series.** Contract, index names, observed
+  behaviour of each variation, dates and data quality in
+  [`docs/bdi/indexes.md`](docs/bdi/indexes.md). Scan of the 148 archived files on
+  2026-12-14: 86 with data, 62 empty, zero `BDIFormatError`, repeated lines removed in 2.
+- `bdi/parsers/_blocks.read_bdi_blocks`: strict reader for key/value block reports, driven
+  by a `BlockReportSchema` (strict on structure, free on block names). It repairs one B3
+  export defect only in its exact form (every line of a sub-block written twice, the copy
+  prefixed with `;`), and `read_bdi_report_file` logs a warning with the report, the date
+  and the repaired sub-blocks; it takes an optional `trade_date` for that message.
+- `ColumnKind.PERCENT` (`-0,12%` → `-0.12`, the `%` mandatory), and
+  `_common.convert_value` / `column_dtype` for readers that convert values one at a time.
+
+### Fixed (documentation)
+
+- `docs/known_data_issues/bdi_no_result_weekdays.csv` listed 14 `INDEXES` files with data
+  as "Nenhum resultado" placeholders (`daily_run`): 2026-07-10, 08-25, 09-01, 09-02,
+  09-03, 09-04, 09-08, 09-10, 09-21, 09-22, 09-30, 10-01, 10-02, 11-26. The 0.4.1 scan
+  flagged any file of up to 16 KB with a `Nenhum resultado` line, and `INDEXES` always
+  has one for an empty block. All 1,427 rows were checked again on the archived bytes with
+  the rule of PR #20; only these 14 were wrong. The 14 rows are removed (1,427 → 1,413;
+  `daily_run` 208 → 194) and `known_data_issues.md` is corrected, including
+  `RepurchaseDealings`, which the text gave as 12 rows and the CSV has as 14.
+
+### Known issues
+
+- `INDEXES`: since 2026-11-16, and still open, `advances`, `declines` and `unchanged` are
+  not reliable in any row; B3 publishes impossible counts (negative, or above the total) in
+  about half of the sub-blocks, and the possible-looking ones of the same days are wrong
+  too. Read as published, with sign. Points, variations and `total` are not affected.
+  See [`docs/known_data_issues.md`](docs/known_data_issues.md).
+
 ## [0.5.0] - 2026-12-14
 
 DI over: the daily report gets a parser, and its whole history since 1986 is archived one

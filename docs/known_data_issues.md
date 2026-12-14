@@ -1,13 +1,13 @@
 # Known data issues in the archive
 
-Found by scanning the whole S3 archive on 2026-12-13 (b3-data-collector 0.4.1). These are
-problems in the **stored data**, not in the parsers: the parsers read every archived file
-correctly. One row per report (or feed) and date is published as CSV next to this file,
+Found by scanning the whole S3 archive on 2026-12-13 (b3-data-collector 0.4.1), corrected
+on 2026-12-14 (see *Corrections*). These are problems in the **stored data**, not in the
+parsers: the parsers read every archived file correctly. One row per report (or feed) and date is published as CSV next to this file,
 for consumers that build their own coverage lists:
 
 | File | Rows | Content |
 |---|---:|---|
-| [`known_data_issues/bdi_no_result_weekdays.csv`](known_data_issues/bdi_no_result_weekdays.csv) | 1,427 | BDI files that say "Nenhum resultado" on a weekday that is not a national holiday |
+| [`known_data_issues/bdi_no_result_weekdays.csv`](known_data_issues/bdi_no_result_weekdays.csv) | 1,413 | BDI files that say "Nenhum resultado" on a weekday that is not a national holiday |
 | [`known_data_issues/ticks_low_volume.csv`](known_data_issues/ticks_low_volume.csv) | 10 (+2 reference days) | Ticks files with fewer than a quarter of the feed's median trades |
 | [`known_data_issues/ticks_missing_days.csv`](known_data_issues/ticks_missing_days.csv) | 13 | Weekdays with no ticks file |
 | [`known_data_issues/di_over_yearly_calendar.csv`](known_data_issues/di_over_yearly_calendar.csv) | 67 | Dates where the DIover history (1986–1999) differs from the national calendar |
@@ -17,14 +17,14 @@ not prove that there was no trading session.** Check the B3 trading calendar.
 
 ## BDI: "Nenhum resultado" on weekdays
 
-1,427 files in 49 of the 63 catalog reports (holidays and weekends excluded). Their S3
+1,413 files in 49 of the 63 catalog reports (holidays and weekends excluded). Their S3
 write date (`LastModified`, UTC) splits them in two groups with no overlap:
 
 | Origin (`origin` in the CSV) | Files | Reports | Written | Meaning |
 |---|---:|---:|---|---|
 | `recharge` | 1,218 | 45 | 2026-12-02/03, **30 to 157 days after the date** | Written by the manual recharge of 2026-12-03, run with the client from before PR #9, which archived any response over 10 bytes. B3 no longer served those dates and answered "Nenhum resultado"; that answer was stored. For 79 of the 85 dates involved, the tick-by-tick archive has millions of trades on the same day: there was a session. The other 6 (2026-08-20, 08-24, 08-28, 09-14, 09-16, 09-18) are the days without ticks below. |
 | `recharge_to_confirm` | 1 | 1 | 2026-12-03 | `InstrumentsEquities` 2026-08-26, see below. |
-| `daily_run` | 208 | 28 | 0 to 23 days after the date (156 of them the next day) | Written by the daily run before PR #9. Either the report had nothing that day or B3 had not published it yet; the file does not say which. Most are in the coffee reports (`CNLHarvestCoffeApprov` 49, `CNLValidLotsSettle` 42), `INDEXES` (19), `RepurchaseDealings` (12) and `SwapFlex` (11). |
+| `daily_run` | 194 | 28 | 0 to 23 days after the date (143 of them the next day) | Written by the daily run before PR #9. Either the report had nothing that day or B3 had not published it yet; the file does not say which. Most are in the coffee reports (`CNLHarvestCoffeApprov` 49, `CNLValidLotsSettle` 42), `RepurchaseDealings` (14, every weekday from 2026-11-12: B3 stopped publishing it) and `SwapFlex` (11). |
 
 Since PR #9 (0.3.0) the collector no longer archives "Nenhum resultado" and retries the
 last five business days, so neither group grows. Nothing is deleted: `raw/` is immutable
@@ -45,13 +45,13 @@ recharge stored the placeholder. Listed apart until someone confirms it.
 | CNLHarvestCoffeApprov | 27 | 49 | 76 |
 | CNLValidLotsSettle | 25 | 42 | 67 |
 | OpenPositionsEquities | 61 | 1 | 62 |
-| INDEXES | 25 | 19 | 44 |
 | SwapFlex | 25 | 11 | 36 |
 | InstrumentRegistration | 33 | 1 | 34 |
 | FlexibleOptions | 26 | 5 | 31 |
 | PreviaQuadrimestral | 26 | 5 | 31 |
 | Custody | 25 | 5 | 30 |
 | DailyAverageStocks | 25 | 5 | 30 |
+| INDEXES | 25 | 5 | 30 |
 | IbovespaStockBiggestHighs | 25 | 5 | 30 |
 | IbovespaStockBiggestLow | 25 | 5 | 30 |
 | StocksOperationSummary | 25 | 5 | 30 |
@@ -141,12 +141,52 @@ plans, elections) and 11 are not. These are not collection errors: the files are
 serves them. Details and the table of causes in
 [`bdi/di_over_history.md`](bdi/di_over_history.md#calendar).
 
+## INDEXES: impossible constituent counts since 2026-11-16 (open)
+
+Since **2026-11-16, and still open** on the last archived day (2026-12-11), the
+"Comportamento das Ações" sub-block of `INDEXES` has impossible counts: advances, declines
+or unchanged below zero or above the index's total (`Altas;-52`, `Baixas;153` with
+`Total;76` for IBOVESPA on 2026-11-18). The three still add up to the total.
+
+**`advances`, `declines` and `unchanged` are not reliable in any row from 2026-11-16 on**,
+not only where a value is impossible: when the sum still closes with some counts negative,
+the positive ones of the same day are wrong too; it just does not show. The impossible
+values are the evidence, not the size of the problem: 297 of the 561 sub-blocks with counts
+from 2026-11-16 to 2026-12-11, against none of the 2,277 before. Until B3 fixes it, every new
+day has the same problem; stage R's content check marks the first day with no impossible
+count, and this entry is updated then.
+
+Not affected: `total`, the points and the variations. The day's variation matches the ratio
+of two consecutive closes on every pair checked, before and after 2026-11-16 (2,442
+pairs). The parser reads the counts as published, with sign ([`bdi/indexes.md`](bdi/indexes.md)).
+
+## Corrections
+
+**2026-12-14 — 14 false rows removed from `bdi_no_result_weekdays.csv`** (1,427 → 1,413).
+The 0.4.1 scan flagged any file of up to 16 KB with a line `Nenhum resultado`. `INDEXES`
+always has that line, for the IBOVESPA BR+ block, even on days with data; its files with
+data under 16,384 bytes were listed as `daily_run` placeholders. All 1,427 rows were checked
+again on the archived bytes with the collector's placeholder rule of PR #20 (marker line
+and no data row); only these 14 were wrong, all `INDEXES`, all `daily_run`:
+
+2026-07-10, 08-25, 09-01, 09-02, 09-03, 09-04, 09-08, 09-10, 09-21, 09-22, 09-30, 10-01,
+10-02, 11-26.
+
+`INDEXES` keeps 30 rows: 25 `recharge` and 5 `daily_run` (2026-07-31, 11-12, 11-13, 11-19,
+11-23), which are real placeholders. The text also said `RepurchaseDealings` (12); the CSV
+has 14 and always had.
+
 ## How this was produced
 
 - `scan_bdi_release` (parsers over every archived file of the three parsed reports):
   zero `BDIFormatError`.
 - `scan_no_result_archive` (all 63 reports, no parser: files up to 16 KB checked for a line
   that is exactly `Nenhum resultado`; ticks footers via `read_tick_by_tick_metadata`).
+  That rule was wrong for multi-section reports; every row was checked again on
+  2026-12-14 with `verify_no_result_csv` (`bdi._client.is_no_result` on the archived
+  bytes), see *Corrections*.
+- `scan_indexes` (the `INDEXES` parser over its 148 archived files, 2026-12-14): zero
+  `BDIFormatError`, and the counts of the section above.
 - `ticks_low_volume_hours` (first/last trade and trades per hour of the low-volume days).
 
 These scripts were run once for the 0.4.1 release and are not part of the package.
