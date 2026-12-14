@@ -35,8 +35,8 @@ Rather than duplicate ingestion logic in both, it was extracted into this standa
 |---|---|---|
 | BDI reports — collection | Implemented | Download and archive to S3 for all enabled reports in the catalog (fixed income, securities lending, indices, and more). |
 | Tick-by-tick — collection (RV / DERIV) | Implemented | Download → extract → partition → upload pipeline; both the raw ZIP archive *and* the final tick-level Parquet are archived to S3. |
-| Read-access layer (`reader`) | Implemented | `read_bdi_report()` and `read_tick_by_tick()` pull already-collected data back from S3 into a single DataFrame, across one date or a range; `fetch_*_file()` and `read_tick_by_tick_metadata()` give the raw files and the ticks provenance, one date at a time. |
-| BDI report parsers | In progress | Five parsers implemented (`BTBLoanBalance`, `InstrumentsDerivatives`, `InstrumentsEquities`, `ConsolidatedTradesDerivatives`, `DIover`) out of 60+ reports in the catalog. Adding a parser for a new report is a small, self-contained, well-documented task — see Roadmap. |
+| Read-access layer (`reader`) | Implemented | `read_bdi_report()` and `read_tick_by_tick()` pull already-collected data back from S3 into a single DataFrame, across one date or a range; `read_di_over_history()` does the same for the yearly DI over files; `fetch_*_file()` and `read_tick_by_tick_metadata()` give the raw files and the ticks provenance, one date at a time. |
+| BDI report parsers | In progress | Four parsers checked against every archived file (`InstrumentsDerivatives`, `InstrumentsEquities`, `ConsolidatedTradesDerivatives`, `DIover`), plus the DI over history since 1986, out of 60+ reports in the catalog. `BTBLoanBalance` has an older parser that fails on the archived files (see the CHANGELOG, Known issues). Adding a parser for a new report is a small, self-contained, well-documented task — see Roadmap. |
 | Scheduling | Implemented | Daily entrypoint scripts (`run_daily.py`), designed for cron / Task Scheduler. |
 | Notifications | Not included | Removed from this public version to avoid exposing email/SMTP configuration surface — see Roadmap. |
 
@@ -163,14 +163,14 @@ The `.env` is looked up only at the root of this repository's checkout. When the
 Install it pinned to a release tag, so the consuming project (e.g. `ibexQuant`, `DerivsLab`) always gets the same code:
 
 ```bash
-pip install "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.4.1"
+pip install "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.5.0"
 ```
 
 or, in that project's `pyproject.toml`:
 
 ```toml
 dependencies = [
-    "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.4.1",
+    "b3-data-collector @ git+https://github.com/gustavobjorgefo/b3-data-collector.git@v0.5.0",
 ]
 ```
 
@@ -225,7 +225,7 @@ from b3_data_collector.reader import read_bdi_report, read_tick_by_tick
 from b3_data_collector.tick_by_tick import FeedType
 
 # A BDI report, over a date range — requires a registered parser (see below)
-df = read_bdi_report("BTBLoanBalance", dates=("2026-06-01", "2026-06-30"))
+df = read_bdi_report("DIover", dates=("2026-11-02", "2026-11-30"))
 
 # Tick-by-tick, equities feed, a single date
 df = read_tick_by_tick(FeedType.RV, dates="2026-06-30")
