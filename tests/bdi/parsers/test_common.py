@@ -21,6 +21,8 @@ from b3_data_collector.bdi.parsers._common import (
     ColumnKind,
     ColumnSpec,
     ReportSchema,
+    column_dtype,
+    convert_value,
     parse_percentage,
     read_bdi_table,
 )
@@ -352,6 +354,34 @@ class TestValues:
         assert error.column == column
         assert error.value == value
         assert error.line == 6
+
+
+class TestPercent:
+    """``ColumnKind.PERCENT`` through ``convert_value``, as the block reader uses it."""
+
+    SPEC = ColumnSpec("Do dia", "change_day_pct", ColumnKind.PERCENT)
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [("-0,12%", -0.12), ("0,00%", 0.0), ("16,62%", 16.62), ("1.234,5%", 1234.5)],
+    )
+    def test_percentage_points_as_published(self, raw, expected):
+        assert convert_value(raw, self.SPEC, 7, "TEST") == pytest.approx(expected)
+
+    def test_dash_is_null(self):
+        assert convert_value("-", self.SPEC, 7, "TEST") is None
+
+    @pytest.mark.parametrize("raw", ["-0,12", "12%", "-0.12%", "0,12 %", "%"])
+    def test_anything_else_fails_with_line_and_value(self, raw):
+        with pytest.raises(BDIFormatError, match="not a valid percent") as info:
+            convert_value(raw, self.SPEC, 7, "TEST")
+
+        assert (info.value.line, info.value.value, info.value.column) == (
+            7, raw, "change_day_pct",
+        )
+
+    def test_dtype(self):
+        assert column_dtype(ColumnKind.PERCENT) == "Float64"
 
 
 class TestBDIFormatError:

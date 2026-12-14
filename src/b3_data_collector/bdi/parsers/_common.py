@@ -65,6 +65,9 @@ TABLE_FOOTER: Final[str] = (
     "Informamos que a tabela acima não será publicada no Boletim Completo na versão em PDF"
 )
 NO_RESULT_LINE  : Final[str] = "Nenhum resultado"
+# ``DataFrame.attrs`` key a parser sets when it removed lines B3 repeated in
+# the export (see ``_blocks``); ``read_bdi_report_file`` logs it as a warning.
+REPAIRED_SUB_BLOCKS_ATTR : Final[str] = "bdi_repaired_sub_blocks"
 FIELD_SEPARATOR : Final[str] = ";"
 BDI_DATE_FORMAT : Final[str] = "%d/%m/%Y"
 
@@ -79,6 +82,9 @@ _DATE_PATTERN               : Final[re.Pattern[str]] = re.compile(r"\d{2}/\d{2}/
 _INTEGER_PATTERN            : Final[re.Pattern[str]] = re.compile(r"-?\d+")
 _INTEGER_THOUSANDS_PATTERN  : Final[re.Pattern[str]] = re.compile(r"\d{1,3}(\.\d{3})+|\d+")
 _DECIMAL_PATTERN            : Final[re.Pattern[str]] = re.compile(r"-?\d+(,\d+)?")
+_PERCENT_PATTERN            : Final[re.Pattern[str]] = re.compile(
+    r"-?(\d{1,3}(\.\d{3})+|\d+),\d+%"
+)
 _BOOLEAN_VALUES             : Final[dict[str, bool]] = {"true": True, "false": False}
 
 
@@ -189,6 +195,11 @@ class ColumnKind(Enum):
     BOOLEAN
         ``true`` / ``false``, case-insensitive (B3 also sends ``True``)
         → ``boolean``.
+    PERCENT
+        Optional ``-``, digits (``"."`` as thousands separator allowed),
+        ``","``, decimals and a final ``%`` → ``Float64`` in percentage
+        points, as published: ``"-0,12%"`` → ``-0.12``. The ``%`` is
+        mandatory, so a plain decimal in a percent column fails.
     """
 
     TEXT              = "text"
@@ -197,6 +208,7 @@ class ColumnKind(Enum):
     INTEGER_THOUSANDS = "integer_thousands"
     DECIMAL           = "decimal"
     BOOLEAN           = "boolean"
+    PERCENT           = "percent"
 
 
 @dataclass(frozen=True, slots=True)
@@ -484,13 +496,86 @@ def _to_boolean(value: str) -> bool | None:
     return _BOOLEAN_VALUES.get(value.lower())
 
 
+def _to_percent(value: str) -> float | None:
+    if not _PERCENT_PATTERN.fullmatch(value):
+        return None
+    return float(value[:-1].replace(".", "").replace(",", "."))
+
+
 _CONVERTERS: Final[dict[ColumnKind, tuple[Callable[[str], object | None], str]]] = {
     ColumnKind.DATE              : (_to_date, DATE_DTYPE),
     ColumnKind.INTEGER           : (_to_integer, "Int64"),
     ColumnKind.INTEGER_THOUSANDS : (_to_integer_thousands, "Int64"),
     ColumnKind.DECIMAL           : (_to_decimal, "Float64"),
     ColumnKind.BOOLEAN           : (_to_boolean, "boolean"),
+    ColumnKind.PERCENT           : (_to_percent, "Float64"),
 }
+
+
+def convert_value(
+    value  : str,
+    spec   : ColumnSpec,
+    line   : int,
+    report : str,
+) -> object | None:
+    """
+    Convert one raw value by its column's kind, for readers of other layouts.
+
+    ``read_bdi_table`` converts whole columns; readers whose values are
+    scattered over the file (one per line, as in the block layout) convert
+    them one at a time with the same rules and the same errors.
+
+    Parameters
+    ----------
+    value : str
+        Raw text.
+    spec : ColumnSpec
+        Column the value belongs to.
+    line : int
+        1-based file line of the value, for the error.
+    report : str
+        Report ``api_name``, for the error.
+
+    Returns
+    -------
+    object | None
+        The converted value, or ``None`` for a null marker.
+
+    Raises
+    ------
+    BDIFormatError
+        If the value does not convert to the column's kind.
+    """
+    if value in NULL_MARKERS:
+        return None
+    if spec.kind is ColumnKind.TEXT:
+        return value
+    converter, _ = _CONVERTERS[spec.kind]
+    result = converter(value)
+    if result is None:
+        raise BDIFormatError(
+            report,
+            f"value is not a valid {spec.kind.value}",
+            column = spec.name,
+            line   = line,
+            value  = value,
+        )
+    return result
+
+
+def column_dtype(kind: ColumnKind) -> str:
+    """
+    Return the pandas dtype a column of ``kind`` is built with.
+
+    Parameters
+    ----------
+    kind : ColumnKind
+
+    Returns
+    -------
+    str
+    """
+    return "string" if kind is ColumnKind.TEXT else _CONVERTERS[kind][1]
 
 
 # --- Percentages (BTBLoanBalance) ---

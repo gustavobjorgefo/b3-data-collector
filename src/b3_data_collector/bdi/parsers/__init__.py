@@ -19,8 +19,11 @@ Adding support for a new report:
     3. Add a reduced real fixture under ``tests/fixtures/bdi/`` and a
        contract doc under ``docs/bdi/``.
 
-Parsers built on ``read_bdi_table`` raise ``BDIFormatError`` when a file
-does not match the declared layout.
+Reports made of key/value blocks instead of a table (``INDEXES``) declare
+a ``_blocks.BlockReportSchema`` and call ``_blocks.read_bdi_blocks``.
+
+Parsers built on ``read_bdi_table`` or ``read_bdi_blocks`` raise
+``BDIFormatError`` when a file does not match the declared layout.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ from . import (
     _btb_loan_balance,  # noqa: F401  (imported for @register_parser side effect)
     _consolidated_trades_derivatives,  # noqa: F401  (imported for @register_parser side effect)
     _di_over,  # noqa: F401  (imported for @register_parser side effect)
+    _indexes,  # noqa: F401  (imported for @register_parser side effect)
     _instruments_derivatives,  # noqa: F401  (imported for @register_parser side effect)
     _instruments_equities,  # noqa: F401  (imported for @register_parser side effect)
 )

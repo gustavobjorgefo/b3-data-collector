@@ -132,7 +132,9 @@ def read_bdi_report(api_name: str, dates: DateInput) -> pd.DataFrame:
             continue
 
         try:
-            frame = read_bdi_report_file(content, report_name=api_name)
+            frame = read_bdi_report_file(
+                content, report_name=api_name, trade_date=trade_date
+            )
         except BDIFormatError as exc:
             # A day that fails the layout checks stops the read: a warning
             # here would leave a silent hole in a daily snapshot.

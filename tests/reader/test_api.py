@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import logging
 from datetime import date
 from pathlib import Path
 
@@ -217,6 +218,26 @@ class TestReadBdiReportLayoutChecks:
             pd.Timestamp("2026-11-19"), pd.Timestamp("2026-11-27"),
         ]
         assert df["average_rate"].tolist() == pytest.approx([13.66, 13.65])
+
+    def test_indexes_rows_are_labelled_and_repairs_are_logged_with_the_date(
+        self, s3_bucket, caplog
+    ):
+        report = CATALOG_BY_NAME["INDEXES"]
+        for trade_date, name in (
+            (date(2026, 10, 28), "INDEXES-2026-10-28-repeated-lines.csv"),
+            (date(2026, 11, 28), "INDEXES-2026-11-28-no-result.csv"),
+        ):
+            key = _build_s3_key(report.section, "INDEXES", trade_date)
+            s3_bucket.put_object(
+                Bucket="test-bucket", Key=key, Body=(_BDI_FIXTURES / name).read_bytes()
+            )
+
+        with caplog.at_level(logging.WARNING):
+            df = api.read_bdi_report("INDEXES", dates=[date(2026, 10, 28), date(2026, 11, 28)])
+
+        assert len(df) == 33
+        assert set(df["report_date"]) == {pd.Timestamp("2026-10-28")}
+        assert "'INDEXES' 2026-10-28: B3 repeated the lines of 2 sub-block(s)" in caplog.text
 
     def test_day_failing_layout_checks_stops_the_read_with_its_date(self, s3_bucket, caplog):
         extract = (_BDI_FIXTURES / "InstrumentsDerivatives-2026-11-27-extract.csv").read_bytes()
