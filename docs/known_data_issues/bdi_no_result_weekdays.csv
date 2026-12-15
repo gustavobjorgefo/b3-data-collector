@@ -1102,7 +1102,7 @@ OTCRegistrationWCCP,2026-09-03,Thu,recharge,2026-12-03,91,428,
 OTCRegistrationWCCP,2026-09-14,Mon,recharge,2026-12-03,80,428,
 OTCRegistrationWCCP,2026-09-16,Wed,recharge,2026-12-03,78,428,
 OTCRegistrationWCCP,2026-09-18,Fri,recharge,2026-12-03,76,428,
-OpenPositionsEquities,2026-06-30,Tue,daily_run,2026-06-30,0,759,
+OpenPositionsEquities,2026-06-30,Tue,daily_run,2026-06-30,0,759,written at 12:17 São Paulo time on the day itself, before B3's 21:00 availability time
 OpenPositionsEquities,2026-07-01,Wed,recharge,2026-12-02,154,759,
 OpenPositionsEquities,2026-07-02,Thu,recharge,2026-12-03,154,759,
 OpenPositionsEquities,2026-07-03,Fri,recharge,2026-12-03,153,759,
@@ -1117,22 +1117,22 @@ OpenPositionsEquities,2026-07-28,Tue,recharge,2026-12-03,128,759,
 OpenPositionsEquities,2026-07-29,Wed,recharge,2026-12-03,127,759,
 OpenPositionsEquities,2026-07-30,Thu,recharge,2026-12-03,126,759,
 OpenPositionsEquities,2026-07-31,Fri,recharge,2026-12-03,125,759,
-OpenPositionsEquities,2026-08-03,Mon,recharge,2026-12-03,122,407,
-OpenPositionsEquities,2026-08-04,Tue,recharge,2026-12-03,121,407,
-OpenPositionsEquities,2026-08-05,Wed,recharge,2026-12-03,120,407,
-OpenPositionsEquities,2026-08-06,Thu,recharge,2026-12-03,119,407,
+OpenPositionsEquities,2026-08-03,Mon,recharge,2026-12-03,122,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-08-04,Tue,recharge,2026-12-03,121,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-08-05,Wed,recharge,2026-12-03,120,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-08-06,Thu,recharge,2026-12-03,119,407,short layout: header and 'Nenhum resultado' only
 OpenPositionsEquities,2026-08-07,Fri,recharge,2026-12-03,118,759,
-OpenPositionsEquities,2026-08-10,Mon,recharge,2026-12-03,115,407,
-OpenPositionsEquities,2026-08-11,Tue,recharge,2026-12-03,114,407,
-OpenPositionsEquities,2026-08-12,Wed,recharge,2026-12-03,113,407,
-OpenPositionsEquities,2026-08-13,Thu,recharge,2026-12-03,112,407,
+OpenPositionsEquities,2026-08-10,Mon,recharge,2026-12-03,115,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-08-11,Tue,recharge,2026-12-03,114,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-08-12,Wed,recharge,2026-12-03,113,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-08-13,Thu,recharge,2026-12-03,112,407,short layout: header and 'Nenhum resultado' only
 OpenPositionsEquities,2026-08-14,Fri,recharge,2026-12-03,111,759,
-OpenPositionsEquities,2026-08-17,Mon,recharge,2026-12-03,108,407,
-OpenPositionsEquities,2026-08-18,Tue,recharge,2026-12-03,107,407,
-OpenPositionsEquities,2026-08-19,Wed,recharge,2026-12-03,106,407,
-OpenPositionsEquities,2026-08-20,Thu,recharge,2026-12-03,105,407,
-OpenPositionsEquities,2026-08-24,Mon,recharge,2026-12-03,101,407,
-OpenPositionsEquities,2026-08-25,Tue,recharge,2026-12-03,100,407,
+OpenPositionsEquities,2026-08-17,Mon,recharge,2026-12-03,108,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-08-18,Tue,recharge,2026-12-03,107,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-08-19,Wed,recharge,2026-12-03,106,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-08-20,Thu,recharge,2026-12-03,105,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-08-24,Mon,recharge,2026-12-03,101,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-08-25,Tue,recharge,2026-12-03,100,407,short layout: header and 'Nenhum resultado' only
 OpenPositionsEquities,2026-08-26,Wed,recharge,2026-12-03,99,759,
 OpenPositionsEquities,2026-08-27,Thu,recharge,2026-12-03,98,759,
 OpenPositionsEquities,2026-08-28,Fri,recharge,2026-12-03,97,759,
@@ -1149,21 +1149,21 @@ OpenPositionsEquities,2026-09-14,Mon,recharge,2026-12-03,80,759,
 OpenPositionsEquities,2026-09-15,Tue,recharge,2026-12-03,79,759,
 OpenPositionsEquities,2026-09-16,Wed,recharge,2026-12-03,78,759,
 OpenPositionsEquities,2026-09-18,Fri,recharge,2026-12-03,76,759,
-OpenPositionsEquities,2026-09-21,Mon,recharge,2026-12-03,73,407,
-OpenPositionsEquities,2026-09-22,Tue,recharge,2026-12-03,72,407,
-OpenPositionsEquities,2026-09-28,Mon,recharge,2026-12-03,66,407,
-OpenPositionsEquities,2026-09-29,Tue,recharge,2026-12-03,65,407,
-OpenPositionsEquities,2026-09-30,Wed,recharge,2026-12-03,64,407,
-OpenPositionsEquities,2026-10-01,Thu,recharge,2026-12-03,63,407,
+OpenPositionsEquities,2026-09-21,Mon,recharge,2026-12-03,73,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-09-22,Tue,recharge,2026-12-03,72,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-09-28,Mon,recharge,2026-12-03,66,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-09-29,Tue,recharge,2026-12-03,65,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-09-30,Wed,recharge,2026-12-03,64,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-10-01,Thu,recharge,2026-12-03,63,407,short layout: header and 'Nenhum resultado' only
 OpenPositionsEquities,2026-10-02,Fri,recharge,2026-12-03,62,759,
-OpenPositionsEquities,2026-10-05,Mon,recharge,2026-12-03,59,407,
-OpenPositionsEquities,2026-10-06,Tue,recharge,2026-12-03,58,407,
-OpenPositionsEquities,2026-10-07,Wed,recharge,2026-12-03,57,407,
-OpenPositionsEquities,2026-10-08,Thu,recharge,2026-12-03,56,407,
-OpenPositionsEquities,2026-10-14,Wed,recharge,2026-12-03,50,407,
+OpenPositionsEquities,2026-10-05,Mon,recharge,2026-12-03,59,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-10-06,Tue,recharge,2026-12-03,58,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-10-07,Wed,recharge,2026-12-03,57,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-10-08,Thu,recharge,2026-12-03,56,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-10-14,Wed,recharge,2026-12-03,50,407,short layout: header and 'Nenhum resultado' only
 OpenPositionsEquities,2026-10-16,Fri,recharge,2026-12-03,48,759,
-OpenPositionsEquities,2026-10-21,Wed,recharge,2026-12-03,43,407,
-OpenPositionsEquities,2026-11-03,Tue,recharge,2026-12-03,30,407,
+OpenPositionsEquities,2026-10-21,Wed,recharge,2026-12-03,43,407,short layout: header and 'Nenhum resultado' only
+OpenPositionsEquities,2026-11-03,Tue,recharge,2026-12-03,30,407,short layout: header and 'Nenhum resultado' only
 OptionsPurshase,2026-07-01,Wed,recharge,2026-12-02,154,204,
 OptionsPurshase,2026-07-02,Thu,recharge,2026-12-03,154,204,
 OptionsPurshase,2026-07-03,Fri,recharge,2026-12-03,153,204,

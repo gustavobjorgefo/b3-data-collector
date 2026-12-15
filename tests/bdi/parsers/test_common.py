@@ -384,6 +384,102 @@ class TestPercent:
         assert column_dtype(ColumnKind.PERCENT) == "Float64"
 
 
+class TestThousandsKinds:
+    SIGNED = ColumnSpec("Variação", "change", ColumnKind.SIGNED_INTEGER_THOUSANDS)
+    PRICE = ColumnSpec("Preço", "price", ColumnKind.DECIMAL_THOUSANDS)
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [("0", 0), ("-67", -67), ("1.992", 1992), ("-3.000", -3000), ("-2.364.400", -2364400)],
+    )
+    def test_signed_integer_thousands(self, raw, expected):
+        assert convert_value(raw, self.SIGNED, 9, "TEST") == expected
+
+    @pytest.mark.parametrize("raw", ["+3", "-14.73", "1.0000", "1,5", "--3", "3-"])
+    def test_signed_integer_thousands_rejects(self, raw):
+        with pytest.raises(BDIFormatError, match="signed_integer_thousands"):
+            convert_value(raw, self.SIGNED, 9, "TEST")
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [("371,2600", 371.26), ("718.225,1400", 718225.14), ("3.691.326,2300", 3691326.23)],
+    )
+    def test_decimal_thousands(self, raw, expected):
+        assert convert_value(raw, self.PRICE, 9, "TEST") == pytest.approx(expected)
+
+    @pytest.mark.parametrize("raw", ["-371,26", "371", "3.691.326", "37.1,26", "371.26"])
+    def test_decimal_thousands_rejects(self, raw):
+        with pytest.raises(BDIFormatError, match="decimal_thousands"):
+            convert_value(raw, self.PRICE, 9, "TEST")
+
+    def test_dtypes(self):
+        assert column_dtype(ColumnKind.SIGNED_INTEGER_THOUSANDS) == "Int64"
+        assert column_dtype(ColumnKind.DECIMAL_THOUSANDS) == "Float64"
+
+
+class TestEmptyAsZero:
+    SCHEMA = ReportSchema(
+        report  = "TEST",
+        footer  = None,
+        columns = (
+            ColumnSpec("Símbolo", "symbol", ColumnKind.TEXT),
+            ColumnSpec("Coberta", "covered", ColumnKind.INTEGER_THOUSANDS, empty_as_zero=True),
+            ColumnSpec("Outra", "other", ColumnKind.INTEGER_THOUSANDS),
+        ),
+    )
+
+    def _read(self, *rows: str) -> pd.DataFrame:
+        content = (PREAMBLE + "\n".join(["Símbolo;Coberta;Outra", *rows])).encode("utf-8-sig")
+        return read_bdi_table(content, self.SCHEMA)
+
+    def test_empty_is_zero_dash_is_null_only_where_declared(self):
+        df = self._read("A;;", "B;-;-", "C;1.200;3")
+
+        assert df["covered"].tolist()[0] == 0
+        assert pd.isna(df["covered"].iloc[1])
+        assert df["covered"].iloc[2] == 1200
+        assert df["other"].isna().tolist() == [True, True, False]
+
+    def test_convert_value_follows_the_same_rule(self):
+        spec = self.SCHEMA.columns[1]
+
+        assert convert_value("", spec, 1, "TEST") == 0
+        assert convert_value("-", spec, 1, "TEST") is None
+
+    @pytest.mark.parametrize("kind", [ColumnKind.TEXT, ColumnKind.DECIMAL, ColumnKind.DATE])
+    def test_only_count_kinds_accept_it(self, kind):
+        with pytest.raises(ValueError, match="only for count kinds"):
+            ColumnSpec("X", "x", kind, empty_as_zero=True)
+
+
+class TestUniqueKey:
+    SCHEMA = ReportSchema(
+        report     = "TEST",
+        footer     = None,
+        unique_key = ("symbol", "segment"),
+        columns    = (
+            ColumnSpec("Símbolo", "symbol", ColumnKind.TEXT),
+            ColumnSpec("Segmento", "segment", ColumnKind.TEXT),
+        ),
+    )
+
+    def _read(self, *rows: str) -> pd.DataFrame:
+        content = (PREAMBLE + "\n".join(["Símbolo;Segmento", *rows])).encode("utf-8-sig")
+        return read_bdi_table(content, self.SCHEMA)
+
+    def test_distinct_keys_pass(self):
+        assert len(self._read("A;X", "A;Y", "B;X")) == 3
+
+    def test_repeated_key_fails_naming_the_second_line(self):
+        with pytest.raises(BDIFormatError, match="repeated in the file") as info:
+            self._read("A;X", "B;X", "A;X")
+
+        assert (info.value.line, info.value.value) == (7, "A;X")
+
+    def test_default_has_no_check(self):
+        assert SCHEMA.unique_key == ()
+
+
 class TestBDIFormatError:
     def test_is_a_value_error(self):
         assert issubclass(BDIFormatError, ValueError)

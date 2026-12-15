@@ -27,9 +27,13 @@ and checks all of it instead of skipping lines by position:
   the header fails;
 - values are read as text and converted by the kind declared for their
   column. Only ``"-"`` and the empty string become null (``"-0,015"`` is a
-  negative number); any other value that does not convert raises
-  ``BDIFormatError`` naming the column, the file line and the value.
-  Nothing is coerced silently.
+  negative number), except that a column declared ``empty_as_zero`` reads
+  the empty string as ``0`` (where the report is shown to write zero that
+  way); any other value that does not convert raises ``BDIFormatError``
+  naming the column, the file line and the value. Nothing is coerced
+  silently;
+- when the schema declares a ``unique_key``, two rows with the same key
+  fail the day.
 
 What does not belong here: which columns a report has and their types
 (each report module declares its schema), and any filtering of rows or
@@ -82,6 +86,12 @@ _DATE_PATTERN               : Final[re.Pattern[str]] = re.compile(r"\d{2}/\d{2}/
 _INTEGER_PATTERN            : Final[re.Pattern[str]] = re.compile(r"-?\d+")
 _INTEGER_THOUSANDS_PATTERN  : Final[re.Pattern[str]] = re.compile(r"\d{1,3}(\.\d{3})+|\d+")
 _DECIMAL_PATTERN            : Final[re.Pattern[str]] = re.compile(r"-?\d+(,\d+)?")
+_SIGNED_INTEGER_THOUSANDS_PATTERN : Final[re.Pattern[str]] = re.compile(
+    r"-?(\d{1,3}(\.\d{3})+|\d+)"
+)
+_DECIMAL_THOUSANDS_PATTERN  : Final[re.Pattern[str]] = re.compile(
+    r"(\d{1,3}(\.\d{3})+|\d+),\d+"
+)
 _PERCENT_PATTERN            : Final[re.Pattern[str]] = re.compile(
     r"-?(\d{1,3}(\.\d{3})+|\d+),\d+%"
 )
@@ -195,6 +205,13 @@ class ColumnKind(Enum):
     BOOLEAN
         ``true`` / ``false``, case-insensitive (B3 also sends ``True``)
         → ``boolean``.
+    SIGNED_INTEGER_THOUSANDS
+        As ``INTEGER_THOUSANDS`` with an optional leading ``-``
+        (``"-3.000"`` → ``-3000``) → ``Int64``. For day-over-day changes.
+    DECIMAL_THOUSANDS
+        Digits with ``"."`` as thousands separator in groups of 3, ``","``
+        and decimals, no sign (``"3.691.326,2300"`` → ``3691326.23``) →
+        ``Float64``. The comma is mandatory; a negative value fails.
     PERCENT
         Optional ``-``, digits (``"."`` as thousands separator allowed),
         ``","``, decimals and a final ``%`` → ``Float64`` in percentage
@@ -209,6 +226,14 @@ class ColumnKind(Enum):
     DECIMAL           = "decimal"
     BOOLEAN           = "boolean"
     PERCENT           = "percent"
+    SIGNED_INTEGER_THOUSANDS = "signed_integer_thousands"
+    DECIMAL_THOUSANDS        = "decimal_thousands"
+
+
+# Kinds an empty field may be read as zero for (``ColumnSpec.empty_as_zero``).
+_COUNT_KINDS: Final[frozenset[ColumnKind]] = frozenset({
+    ColumnKind.INTEGER, ColumnKind.INTEGER_THOUSANDS, ColumnKind.SIGNED_INTEGER_THOUSANDS,
+})
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,11 +249,30 @@ class ColumnSpec:
         Canonical English name in the parsed DataFrame.
     kind : ColumnKind
         How values are converted.
+    empty_as_zero : bool
+        Read an empty field as ``0`` instead of null (default ``False``).
+        Only for count kinds, and only where the report is shown to write
+        zero as an empty field (``-`` still means null): the parts of a
+        total that add up to it on every archived row when empty counts
+        as zero. Decided on the raw text, since after conversion ``""``
+        and ``"-"`` are the same null.
+
+    Raises
+    ------
+    ValueError
+        If ``empty_as_zero`` is set on a kind that is not a count.
     """
 
-    source_name : str
-    name        : str
-    kind        : ColumnKind
+    source_name   : str
+    name          : str
+    kind          : ColumnKind
+    empty_as_zero : bool = False
+
+    def __post_init__(self) -> None:
+        if self.empty_as_zero and self.kind not in _COUNT_KINDS:
+            raise ValueError(
+                f"empty_as_zero is only for count kinds, not {self.kind.value} ({self.name})"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,6 +303,10 @@ class ReportSchema:
         header (default ``True``, true of every daily export). The yearly
         DIover export sometimes opens on the header, so its schema sets
         ``False``.
+    unique_key : tuple[str, ...]
+        Canonical names of the columns whose values identify a row within
+        the file (default empty: no check). Two rows with the same key
+        fail the day, naming the line of the second.
     """
 
     report         : str
@@ -267,6 +315,7 @@ class ReportSchema:
     no_result_line : str | None = NO_RESULT_LINE
     max_rows          : int | None = None
     preamble_required : bool = True
+    unique_key        : tuple[str, ...] = ()
 
     @property
     def header_line(self) -> str:
@@ -359,12 +408,25 @@ def read_bdi_table(source: str | Path | bytes, schema: ReportSchema) -> pd.DataF
     columns = list(zip(*rows))
     first_data_line = first_data_index + 1
 
-    return pd.DataFrame(
+    frame = pd.DataFrame(
         {
             spec.name: _convert(values, spec, first_data_line, schema.report)
             for spec, values in zip(schema.columns, columns)
         }
     )
+    if schema.unique_key:
+        repeated = frame.duplicated(list(schema.unique_key))
+        if repeated.any():
+            row = int(repeated.to_numpy().argmax())
+            raise BDIFormatError(
+                schema.report,
+                f"key {schema.unique_key} repeated in the file",
+                line  = first_data_line + row,
+                value = FIELD_SEPARATOR.join(
+                    str(frame.at[row, name]) for name in schema.unique_key
+                ),
+            )
+    return frame
 
 
 def _find_header(lines: Sequence[str], schema: ReportSchema) -> int:
@@ -444,7 +506,7 @@ def _convert(
 
     converter, dtype = _CONVERTERS[spec.kind]
     # Few distinct values per column: convert each once, then map.
-    converted: dict[str, object] = {}
+    converted: dict[str, object] = {"": 0} if spec.empty_as_zero else {}
     for value in set(values) - NULL_MARKERS:
         result = converter(value)
         if result is None:
@@ -486,6 +548,18 @@ def _to_integer_thousands(value: str) -> int | None:
     return int(value.replace(".", ""))
 
 
+def _to_signed_integer_thousands(value: str) -> int | None:
+    if not _SIGNED_INTEGER_THOUSANDS_PATTERN.fullmatch(value):
+        return None
+    return int(value.replace(".", ""))
+
+
+def _to_decimal_thousands(value: str) -> float | None:
+    if not _DECIMAL_THOUSANDS_PATTERN.fullmatch(value):
+        return None
+    return float(value.replace(".", "").replace(",", "."))
+
+
 def _to_decimal(value: str) -> float | None:
     if not _DECIMAL_PATTERN.fullmatch(value):
         return None
@@ -509,6 +583,8 @@ _CONVERTERS: Final[dict[ColumnKind, tuple[Callable[[str], object | None], str]]]
     ColumnKind.DECIMAL           : (_to_decimal, "Float64"),
     ColumnKind.BOOLEAN           : (_to_boolean, "boolean"),
     ColumnKind.PERCENT           : (_to_percent, "Float64"),
+    ColumnKind.SIGNED_INTEGER_THOUSANDS : (_to_signed_integer_thousands, "Int64"),
+    ColumnKind.DECIMAL_THOUSANDS        : (_to_decimal_thousands, "Float64"),
 }
 
 
@@ -546,6 +622,8 @@ def convert_value(
     BDIFormatError
         If the value does not convert to the column's kind.
     """
+    if value == "" and spec.empty_as_zero:
+        return 0
     if value in NULL_MARKERS:
         return None
     if spec.kind is ColumnKind.TEXT:

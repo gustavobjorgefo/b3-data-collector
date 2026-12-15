@@ -35,6 +35,7 @@ from . import (
     _indexes,  # noqa: F401  (imported for @register_parser side effect)
     _instruments_derivatives,  # noqa: F401  (imported for @register_parser side effect)
     _instruments_equities,  # noqa: F401  (imported for @register_parser side effect)
+    _open_positions_equities,  # noqa: F401  (imported for @register_parser side effect)
 )
 from ._common import BDIFormatError
 from ._registry import read_bdi_report_file
