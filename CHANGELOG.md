@@ -12,6 +12,23 @@ after publication gets a new patch version.
 
 ### Added
 
+- Parser for `OpenPositionsEquities` (Posições em aberto, Derivativos): one row per
+  instrument and day, key `ticker_symbol` (unique in every archived file, checked by the
+  parser), 18 columns covering futures and options open interest, equity option positions
+  and equity forwards. `-` (not applicable to the segment) is null; an empty field in the
+  three parts of an option position is B3's zero and reads as `0` (they add up to the total
+  on every archived row). Contract, segments, the two columns missing from B3's glossary
+  and the coverage of the archive in
+  [`docs/bdi/open_positions_equities.md`](docs/bdi/open_positions_equities.md). Scan of
+  the 143 archived files: 48 with data, zero `BDIFormatError`.
+- `ColumnKind.SIGNED_INTEGER_THOUSANDS` (`-3.000`) and `ColumnKind.DECIMAL_THOUSANDS`
+  (`3.691.326,2300`, no sign, comma mandatory).
+- `ColumnSpec.empty_as_zero` (default `False`, count kinds only): read an empty field as
+  `0` where the report writes zero that way; `-` stays null.
+- `ReportSchema.unique_key`: columns identifying a row within the file; a repeated key
+  fails the day.
+- `docs/known_data_issues/bdi_missing_files.csv`: BDI business days with no file at all,
+  with the cause.
 - Parser for `INDEXES` (Evolução dos índices, Renda Variável): one row per index and day,
   key `index_name`, with `index_label`, the points of the day, constituent counts, low and
   high of the year (points and the `DD MMM` day, without year) and eight closing
@@ -46,6 +63,11 @@ after publication gets a new patch version.
   about half of the sub-blocks, and the possible-looking ones of the same days are wrong
   too. Read as published, with sign. Points, variations and `total` are not affected.
   See [`docs/known_data_issues.md`](docs/known_data_issues.md).
+- `OpenPositionsEquities`: data on only 48 of 116 business days in the archive,
+  continuous only from 2026-11-23. 62 weekdays are "Nenhum resultado" (27 of them in the
+  short layout, on days with a session) and 6 have no file (4 answered "Nenhum resultado"
+  to a manual recharge, 2 hit the 60-second read timeout every time). Listed in
+  `bdi_no_result_weekdays.csv` and the new `bdi_missing_files.csv`.
 
 ## [0.5.0] - 2026-12-14
 

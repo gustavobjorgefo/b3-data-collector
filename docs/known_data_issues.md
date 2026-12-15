@@ -8,6 +8,7 @@ for consumers that build their own coverage lists:
 | File | Rows | Content |
 |---|---:|---|
 | [`known_data_issues/bdi_no_result_weekdays.csv`](known_data_issues/bdi_no_result_weekdays.csv) | 1,413 | BDI files that say "Nenhum resultado" on a weekday that is not a national holiday |
+| [`known_data_issues/bdi_missing_files.csv`](known_data_issues/bdi_missing_files.csv) | 6 | BDI business days with no file at all, with the cause (so far `OpenPositionsEquities`) |
 | [`known_data_issues/ticks_low_volume.csv`](known_data_issues/ticks_low_volume.csv) | 10 (+2 reference days) | Ticks files with fewer than a quarter of the feed's median trades |
 | [`known_data_issues/ticks_missing_days.csv`](known_data_issues/ticks_missing_days.csv) | 13 | Weekdays with no ticks file |
 | [`known_data_issues/di_over_yearly_calendar.csv`](known_data_issues/di_over_yearly_calendar.csv) | 67 | Dates where the DIover history (1986–1999) differs from the national calendar |
@@ -141,6 +142,25 @@ plans, elections) and 11 are not. These are not collection errors: the files are
 serves them. Details and the table of causes in
 [`bdi/di_over_history.md`](bdi/di_over_history.md#calendar).
 
+## OpenPositionsEquities: coverage
+
+Data on only 48 of the 116 business days from 2026-06-29 to 2026-12-11; continuous only
+from 2026-11-23 (details in [`bdi/open_positions_equities.md`](bdi/open_positions_equities.md)).
+
+- **62 weekdays with "Nenhum resultado"**, in `bdi_no_result_weekdays.csv`: 61 from the
+  recharge of 2026-12-03 and 2026-06-30, written at 12:17 on the day itself, before B3's
+  21:00 availability time. 27 of the recharge files use the short layout (header and
+  `Nenhum resultado` only) on weekdays with a session, from 2026-08-03 to 2026-11-03; the
+  CSV's `note` says so. It is B3 answering "no result" for a day with trading.
+- **6 weekdays with no file at all**, in `bdi_missing_files.csv`: 2026-11-04, 11-05, 11-09
+  and 11-12 (B3 answered "Nenhum resultado" to a manual recharge on 2026-12-14) and
+  2026-11-17 and 11-18 (every attempt, including recharges on 2026-12-14 and 12-15, hit the
+  60-second read timeout). 2026-11-16, missing until then, was recovered on 2026-12-15.
+
+The daily run's 60-second read timeout is the likely cause of most gaps of this report
+(about 3 MB a day): of the files with data, only 17 were written the next day, the others
+2 to 29 days later. Whether to raise it is a separate decision (stage R).
+
 ## INDEXES: impossible constituent counts since 2026-11-16 (open)
 
 Since **2026-11-16, and still open** on the last archived day (2026-12-11), the
@@ -187,6 +207,9 @@ has 14 and always had.
   bytes), see *Corrections*.
 - `scan_indexes` (the `INDEXES` parser over its 148 archived files, 2026-12-14): zero
   `BDIFormatError`, and the counts of the section above.
+- `scan_open_positions_equities` (the `OpenPositionsEquities` parser over its
+  143 archived files, 2026-12-15): zero `BDIFormatError`, unique key, option
+  quantities that add up.
 - `ticks_low_volume_hours` (first/last trade and trades per hour of the low-volume days).
 
 These scripts were run once for the 0.4.1 release and are not part of the package.
