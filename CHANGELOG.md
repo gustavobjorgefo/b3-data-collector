@@ -10,6 +10,31 @@ after publication gets a new patch version.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-17
+
+Two more daily reports get a strict parser: `INDEXES` (the closing of B3's 33 indexes,
+read from a key/value block layout by a new block reader) and `OpenPositionsEquities`
+(open interest of futures, options and equity forwards, plus the equity option positions).
+`read_bdi_table` gains a per-file unique key and the empty-as-zero rule some reports use.
+
+Scan of everything archived, with the code of this release, on 2026-12-17:
+
+| Source | Files | With rows | Empty days | Rows | Errors |
+|---|---:|---:|---:|---:|---:|
+| `DIover` (daily) | 150 | 118 | 32 | 118 | 0 |
+| `DIover` history (yearly) | 41 | 41 | — | 10,186 | 0 |
+| `INDEXES` | 150 | 88 | 62 | 2,904 | 0 |
+| `OpenPositionsEquities` | 143 | 48 | 95 | 1,997,542 | 0 |
+| `ConsolidatedTradesDerivatives` | 150 | 92 | 58 | 716,749 | 0 |
+| `InstrumentsDerivatives` | 150 | 92 | 58 | 883,753 | 0 |
+| `InstrumentsEquities` | 149 | 90 | 59 | 8,970,733 | 0 |
+| `BTBLoanBalance` | 154 | 0 | 15 | 0 | 139 (see Known issues) |
+
+In the same scan, `INDEXES` repeated lines were removed in exactly the two known files
+(2026-10-27, 2026-10-28), the three parts of an `OpenPositionsEquities` option position
+added up to the total on 1,900,422 of 1,900,422 rows, and no `ticker_symbol` repeated
+within a file.
+
 ### Added
 
 - Parser for `OpenPositionsEquities` (Posições em aberto, Derivativos): one row per
@@ -68,6 +93,9 @@ after publication gets a new patch version.
   short layout, on days with a session) and 6 have no file (4 answered "Nenhum resultado"
   to a manual recharge, 2 hit the 60-second read timeout every time). Listed in
   `bdi_no_result_weekdays.csv` and the new `bdi_missing_files.csv`.
+- **`BTBLoanBalance`: the parser still fails on the archived files** (unchanged since
+  0.5.0): of the 154 archived files, 139 raise an error and the 15 short empty-day files
+  parse to an empty frame. It is not used by any consumer; migration in the backlog.
 
 ## [0.5.0] - 2026-12-14
 
